@@ -6,6 +6,7 @@ import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
@@ -15,7 +16,7 @@ import java.util.UUID;
  * Adaptador de salida: traduce entre el modelo de dominio Paciente
  * y la entidad de persistencia PacienteEntity.
  *
- * Implementa PacienteRepositoryPort, por eso el dominio solo ve la interfaz.
+ * Implementa PacienteRepositoryPort para que el dominio solo vea la interfaz.
  */
 @Component
 public class PacientePersistenceAdapter implements PacienteRepositoryPort {
@@ -54,7 +55,22 @@ public class PacientePersistenceAdapter implements PacienteRepositoryPort {
                 .map(this::toDomain);
     }
 
-    // Dominio → Entidad (solo para INSERT de nuevo paciente)
+    @Override
+    public Flux<Paciente> buscarRegistradosSinEscalarAntesde(Instant limite) {
+        return repository.findRegistradosSinEscalarAntesDe(limite)
+                .map(this::toDomain);
+    }
+
+    @Override
+    public Mono<Void> marcarComoEscalado(UUID id) {
+        return repository.updateEscaladoById(id).then();
+    }
+
+    // ----------------------------------------------------------------
+    // Mapeos dominio ↔ entidad
+    // ----------------------------------------------------------------
+
+    /** Dominio → Entidad (solo para INSERT de nuevo paciente). */
     private PacienteEntity toEntity(Paciente p) {
         PacienteEntity e = new PacienteEntity();
         e.setId(p.getId());
@@ -70,13 +86,14 @@ public class PacientePersistenceAdapter implements PacienteRepositoryPort {
         e.setQuejaPrincipal(p.getQuejaPrincipal());
         e.setNivelTriage(p.getNivelTriage().name());
         e.setEstado(p.getEstado());
+        e.setEscalado(p.isEscalado());
         e.setFechaRegistro(p.getFechaRegistro());
         e.setFechaUltimoEstado(p.getFechaUltimoEstado());
         e.markAsNew();
         return e;
     }
 
-    // Entidad → Dominio (rehidratación)
+    /** Entidad → Dominio (rehidratación). */
     private Paciente toDomain(PacienteEntity e) {
         return new Paciente(
                 e.getId(),
@@ -92,6 +109,7 @@ public class PacientePersistenceAdapter implements PacienteRepositoryPort {
                 e.getQuejaPrincipal(),
                 NivelTriage.valueOf(e.getNivelTriage()),
                 e.getEstado(),
+                e.isEscalado(),
                 e.getFechaRegistro(),
                 e.getFechaUltimoEstado()
         );

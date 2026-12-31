@@ -15,4 +15,7 @@ public interface PacienteEventoPort {
     Mono<Void> publicarPacienteEnConsulta(Paciente paciente);
 
     Mono<Void> publicarPacienteAlta(Paciente paciente);
+
+    /** Publica el evento de escalamiento automático por SLA vencido (RN-02 / RN-03). */
+    Mono<Void> publicarPacienteEscalado(Paciente paciente);
 }

@@ -16,9 +16,6 @@ import java.util.UUID;
  * cuando el ID es asignado externamente (UUID generado en el dominio).
  * Sin esto, R2DBC ve el ID no-nulo y asume que el registro ya existe,
  * ejecutando un UPDATE que falla porque la fila no existe todavía.
- *
- * Separada del modelo de dominio para no contaminar el dominio con
- * anotaciones de infraestructura.
  */
 @Table("pacientes")
 public class PacienteEntity implements Persistable<UUID> {
@@ -61,6 +58,9 @@ public class PacienteEntity implements Persistable<UUID> {
     private String nivelTriage;
 
     private String estado;
+
+    // RN-03: flag persistente de escalamiento automático
+    private boolean escalado;
 
     @Column("fecha_registro")
     private Instant fechaRegistro;
@@ -111,6 +111,9 @@ public class PacienteEntity implements Persistable<UUID> {
 
     public String getEstado() { return estado; }
     public void setEstado(String estado) { this.estado = estado; }
+
+    public boolean isEscalado() { return escalado; }
+    public void setEscalado(boolean escalado) { this.escalado = escalado; }
 
     public Instant getFechaRegistro() { return fechaRegistro; }
     public void setFechaRegistro(Instant fechaRegistro) { this.fechaRegistro = fechaRegistro; }

@@ -7,10 +7,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Respuesta del GET /triage/pacientes/{id}.
+ * Respuesta del PATCH /triage/pacientes/{id}/estado y GET /triage/pacientes/{id}.
  *
- * Incluye datos completos del paciente, estado actual, flag de escalado
- * y tiempo transcurrido en el estado actual (en segundos).
+ * El flag {@code escalado} refleja el valor persistente en base de datos (RN-03),
+ * no una inferencia del nivel de triage.
  */
 public record PacienteDetalleResponse(
         UUID id,
@@ -34,8 +34,6 @@ public record PacienteDetalleResponse(
 ) {
     public static PacienteDetalleResponse from(Paciente p) {
         long segundos = Duration.between(p.getFechaUltimoEstado(), Instant.now()).getSeconds();
-        boolean escalado = "CRITICO".equals(p.getNivelTriage().name())
-                        || "URGENTE".equals(p.getNivelTriage().name());
 
         return new PacienteDetalleResponse(
                 p.getId(),
@@ -52,7 +50,7 @@ public record PacienteDetalleResponse(
                 p.getNivelTriage().name(),
                 p.getNivelTriage().getSlaMinutos(),
                 p.getEstado(),
-                escalado,
+                p.isEscalado(),           // flag persistente, no inferido del nivel
                 Math.max(0, segundos),
                 p.getFechaRegistro(),
                 p.getFechaUltimoEstado()

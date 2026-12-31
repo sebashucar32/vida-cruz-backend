@@ -12,12 +12,17 @@ import reactor.kafka.sender.KafkaSender;
 import reactor.kafka.sender.SenderRecord;
 
 /**
- * Adaptador de salida: publica el evento "paciente_registrado" en Kafka.
+ * Adaptador de salida: publica eventos de paciente en Kafka.
  *
  * Usa el KafkaSender reactivo configurado en KafkaConfig.
- * El mensaje es un JSON plano construido a mano para no añadir dependencias
- * innecesarias (Jackson ya viene transitivamente con WebFlux si fuese necesario,
- * pero aquí el payload es sencillo y predecible).
+ * El payload JSON se construye directamente para evitar dependencias extra;
+ * Jackson ya está disponible transitivamente con WebFlux si se necesitase.
+ *
+ * Eventos publicados:
+ *  - paciente_registrado   → al completar el POST de registro
+ *  - paciente_en_consulta  → al hacer PATCH con estado EN_CONSULTA
+ *  - paciente_alta         → al hacer PATCH con estado ALTA
+ *  - paciente_escalado     → cuando el scheduler detecta SLA vencido (RN-02)
  */
 @Component
 public class PacienteEventoAdapter implements PacienteEventoPort {
@@ -49,6 +54,15 @@ public class PacienteEventoAdapter implements PacienteEventoPort {
         return publicar("paciente_alta", paciente);
     }
 
+    @Override
+    public Mono<Void> publicarPacienteEscalado(Paciente paciente) {
+        return publicar("paciente_escalado", paciente);
+    }
+
+    // ----------------------------------------------------------------
+    // Interno
+    // ----------------------------------------------------------------
+
     private Mono<Void> publicar(String tipoEvento, Paciente paciente) {
         String payload = buildPayload(tipoEvento, paciente);
         String key = paciente.getId().toString();
@@ -57,27 +71,32 @@ public class PacienteEventoAdapter implements PacienteEventoPort {
         SenderRecord<String, String, String> senderRecord = SenderRecord.create(record, key);
 
         return kafkaSender.send(Mono.just(senderRecord))
-                .doOnNext(result -> log.info("Evento publicado [topic={}, evento={}, id={}]", topic, tipoEvento, key))
-                .doOnError(err -> log.error("Error publicando evento Kafka [evento={}, id={}]: {}", tipoEvento, key, err.getMessage()))
+                .doOnNext(result -> log.info(
+                        "Evento publicado [topic={}, evento={}, pacienteId={}]",
+                        topic, tipoEvento, key))
+                .doOnError(err -> log.error(
+                        "Error publicando evento Kafka [evento={}, pacienteId={}]: {}",
+                        tipoEvento, key, err.getMessage()))
                 .then();
     }
 
-    /**
-     * Construye el payload JSON del evento.
-     */
     private String buildPayload(String tipoEvento, Paciente p) {
         return String.format("""
                 {
                   "evento": "%s",
                   "id": "%s",
                   "nivelTriage": "%s",
+                  "slaMinutos": %d,
                   "estado": "%s",
+                  "escalado": %b,
                   "fechaRegistro": "%s"
                 }""",
                 tipoEvento,
                 p.getId(),
                 p.getNivelTriage().name(),
+                p.getNivelTriage().getSlaMinutos(),
                 p.getEstado(),
+                p.isEscalado(),
                 p.getFechaRegistro().toString()
         );
     }

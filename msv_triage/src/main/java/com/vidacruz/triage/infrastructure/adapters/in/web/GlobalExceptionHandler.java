@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.support.WebExchangeBindException;
+import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 
 import java.util.Map;
@@ -56,6 +57,18 @@ public class GlobalExceptionHandler {
         return Mono.just(Map.of(
                 "status", 409,
                 "error", ex.getMessage()
+        ));
+    }
+
+    /**
+     * 404 / otros — ResponseStatusException lanzada desde los adaptadores de persistencia
+     * (ej. "Paciente no encontrado").
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public Mono<Map<String, Object>> handleResponseStatus(ResponseStatusException ex) {
+        return Mono.just(Map.of(
+                "status", ex.getStatusCode().value(),
+                "error", ex.getReason() != null ? ex.getReason() : ex.getMessage()
         ));
     }
 }

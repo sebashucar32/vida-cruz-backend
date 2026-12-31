@@ -51,9 +51,11 @@ public class ActualizarEstadoUseCase implements ActualizarEstadoPort {
                 String estadoActual = paciente.getEstado();
                 validarTransicion(estadoActual, nuevoEstado);
 
+                // setEstado actualiza fechaUltimoEstado a Instant.now() internamente
                 paciente.setEstado(nuevoEstado);
+                java.time.Instant nuevaFecha = paciente.getFechaUltimoEstado();
 
-                return repositoryPort.actualizarEstado(pacienteId, nuevoEstado, paciente.getFechaUltimoEstado())
+                return repositoryPort.actualizarEstado(pacienteId, nuevoEstado, nuevaFecha)
                     .flatMap(actualizado -> {
                         AuditEntry entry = new AuditEntry(
                             pacienteId,

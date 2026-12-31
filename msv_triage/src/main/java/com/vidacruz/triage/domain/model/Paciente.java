@@ -6,9 +6,9 @@ import java.util.UUID;
 /**
  * Entidad de dominio que representa a un paciente en triaje.
  *
- * Contiene los signos vitales, el nivel clasificado y los metadatos
- * del registro. Es el objeto central del dominio: no depende de
- * ningún framework ni infraestructura.
+ * Contiene los signos vitales, el nivel clasificado, los metadatos
+ * del registro y el flag de escalamiento (RN-03).
+ * No depende de ningún framework ni infraestructura.
  */
 public class Paciente {
     private UUID id;
@@ -30,6 +30,10 @@ public class Paciente {
     // Resultado de la clasificación
     private NivelTriage nivelTriage;
     private String estado;
+
+    // RN-03: flag persistente de escalamiento automático por SLA
+    private boolean escalado;
+
     private Instant fechaRegistro;
     private Instant fechaUltimoEstado;
 
@@ -49,6 +53,7 @@ public class Paciente {
         this.gcs = gcs;
         this.quejaPrincipal = quejaPrincipal;
         this.estado = "REGISTRADO";
+        this.escalado = false;
         this.fechaRegistro = Instant.now();
         this.fechaUltimoEstado = this.fechaRegistro;
     }
@@ -57,7 +62,7 @@ public class Paciente {
     public Paciente(UUID id, String nombreCompleto, int edad, int frecuenciaCardiaca,
                     int presionSistolica, int presionDiastolica, int spO2,
                     double temperatura, int dolor, int gcs, String quejaPrincipal,
-                    NivelTriage nivelTriage, String estado,
+                    NivelTriage nivelTriage, String estado, boolean escalado,
                     Instant fechaRegistro, Instant fechaUltimoEstado) {
         this.id = id;
         this.nombreCompleto = nombreCompleto;
@@ -72,6 +77,7 @@ public class Paciente {
         this.quejaPrincipal = quejaPrincipal;
         this.nivelTriage = nivelTriage;
         this.estado = estado;
+        this.escalado = escalado;
         this.fechaRegistro = fechaRegistro;
         this.fechaUltimoEstado = fechaUltimoEstado;
     }
@@ -91,17 +97,28 @@ public class Paciente {
     public String getQuejaPrincipal() { return quejaPrincipal; }
     public NivelTriage getNivelTriage() { return nivelTriage; }
     public String getEstado() { return estado; }
+    public boolean isEscalado() { return escalado; }
     public Instant getFechaRegistro() { return fechaRegistro; }
     public Instant getFechaUltimoEstado() { return fechaUltimoEstado; }
 
-    // Setter solo para el nivel (lo asigna el caso de uso tras clasificar)
+    // Setters de dominio
+
+    /** Asigna el nivel de triage tras la clasificación RN-01. */
     public void setNivelTriage(NivelTriage nivelTriage) {
         this.nivelTriage = nivelTriage;
     }
 
-    // Setter de estado: lo usa el caso de uso de transición
+    /** Cambia el estado clínico y registra el timestamp del cambio. */
     public void setEstado(String estado) {
         this.estado = estado;
         this.fechaUltimoEstado = Instant.now();
+    }
+
+    /**
+     * Marca el paciente como escalado (RN-03).
+     * Solo debe llamarse desde EscalarPacienteUseCase tras verificar idempotencia.
+     */
+    public void marcarEscalado() {
+        this.escalado = true;
     }
 }
