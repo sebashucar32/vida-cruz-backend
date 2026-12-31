@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ProjectModuleManager">
+    <modules>
+      <module fileurl="file://$PROJECT_DIR$/.idea/PruebaCeiba.iml" filepath="$PROJECT_DIR$/.idea/PruebaCeiba.iml" />
+      <module fileurl="file://$PROJECT_DIR$/msv_asistente_clinico/msv-asistente-clinico.iml" filepath="$PROJECT_DIR$/msv_asistente_clinico/msv-asistente-clinico.iml" />
+      <module fileurl="file://$PROJECT_DIR$/msv_triage/msv-triage.iml" filepath="$PROJECT_DIR$/msv_triage/msv-triage.iml" />
+    </modules>
+  </component>
+</project>

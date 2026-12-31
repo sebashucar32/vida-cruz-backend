@@ -1,0 +1,72 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: msv-triage
+
+  # ---------------------------------------------------------------
+  # R2DBC - Conexión reactiva a PostgreSQL
+  # ---------------------------------------------------------------
+  r2dbc:
+    url: r2dbc:postgresql://localhost:5432/db_triage
+    username: postgres
+    password: postgres
+    pool:
+      initial-size: 5
+      max-size: 20
+      max-idle-time: 30m
+
+  # ---------------------------------------------------------------
+  # Flyway - Migraciones (usa JDBC, necesita url jdbc separada)
+  # ---------------------------------------------------------------
+  flyway:
+    url: jdbc:postgresql://localhost:5432/db_triage
+    user: postgres
+    password: postgres
+    enabled: true
+
+  # ---------------------------------------------------------------
+  # Kafka
+  # ---------------------------------------------------------------
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: triage-consumer-group
+      auto-offset-reset: latest
+      enable-auto-commit: false
+    producer:
+      acks: all
+      retries: 3
+
+# ---------------------------------------------------------------
+# Topics personalizados del microservicio
+# ---------------------------------------------------------------
+app:
+  kafka:
+    topics:
+      triage-events: triage.events          # Eventos internos del sistema
+      triage-eventos: triaje.eventos        # Evento paciente_registrado (especificación)
+      asistente-commands: asistente.commands # Comandos hacia msv-asistente-clinico
+
+# ---------------------------------------------------------------
+# Actuator - health checks
+# ---------------------------------------------------------------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics
+  endpoint:
+    health:
+      show-details: always
+
+# ---------------------------------------------------------------
+# Logs
+# ---------------------------------------------------------------
+logging:
+  level:
+    root: INFO
+    com.vidacruz.triage: DEBUG
+    org.springframework.r2dbc: DEBUG
+    reactor.kafka: DEBUG

@@ -1,0 +1,99 @@
+package com.vidacruz.triage.domain.usecase;
+
+import com.vidacruz.triage.domain.model.NivelTriage;
+import com.vidacruz.triage.domain.model.Paciente;
+import com.vidacruz.triage.domain.port.in.RegistrarPacientePort;
+import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
+import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
+import org.springframework.stereotype.Service;
+import reactor.core.publisher.Mono;
+
+import java.util.Set;
+
+/**
+ * Caso de uso: registrar paciente.
+ *
+ * Pasos:
+ *  1. Clasifica al paciente según RN-01.
+ *  2. Persiste el registro.
+ *  3. Publica el evento Kafka "paciente_registrado".
+ *
+ * Toda la lógica de negocio vive aquí; no depende de HTTP ni Kafka directamente.
+ */
+@Service
+public class PacienteUseCase implements RegistrarPacientePort {
+    // Quejas administrativas que elevan NO_URGENTE a NO_URGENTE_2 (RN-01 nivel 5)
+    private static final Set<String> QUEJAS_ADMINISTRATIVAS = Set.of(
+        "certificado medico",
+        "renovacion de receta",
+        "solicitud de incapacidad",
+        "tramite administrativo",
+        "autorizacion de medicamento"
+    );
+
+    private final PacienteRepositoryPort repositoryPort;
+    private final PacienteEventoPort eventoPort;
+
+    public PacienteUseCase(PacienteRepositoryPort repositoryPort,
+                           PacienteEventoPort eventoPort) {
+        this.repositoryPort = repositoryPort;
+        this.eventoPort = eventoPort;
+    }
+
+    @Override
+    public Mono<Paciente> registrar(Paciente paciente) {
+        NivelTriage nivel = clasificar(paciente);
+        paciente.setNivelTriage(nivel);
+
+        return repositoryPort.guardar(paciente)
+            .flatMap(guardado -> eventoPort.publicarPacienteRegistrado(guardado)
+            .thenReturn(guardado));
+    }
+
+    // ----------------------------------------------------------------
+    // RN-01: Clasificación por nivel de triaje
+    // Se evalúa del nivel más grave al menos grave; el primero que
+    // se cumpla determina la clasificación.
+    // ----------------------------------------------------------------
+
+    private NivelTriage clasificar(Paciente p) {
+        if (esCritico(p))    return NivelTriage.CRITICO;
+        if (esUrgente(p))    return NivelTriage.URGENTE;
+        if (esUrgente2(p))   return NivelTriage.URGENTE_2;
+        if (esNoUrgente2(p)) return NivelTriage.NO_URGENTE_2;
+        return NivelTriage.NO_URGENTE;
+    }
+
+    /** Nivel 1: FC < 40 o FC > 120, o SpO2 < 90, o P. sistólica < 90, o GCS ≤ 8 */
+    private boolean esCritico(Paciente p) {
+        return p.getFrecuenciaCardiaca() < 40
+            || p.getFrecuenciaCardiaca() > 120
+            || p.getSpO2() < 90
+            || p.getPresionSistolica() < 90
+            || p.getGcs() <= 8;
+    }
+
+    /** Nivel 2: 90 ≤ SpO2 ≤ 93, o 90 ≤ P. sistólica ≤ 100, o Temperatura ≥ 38.5, o 9 ≤ GCS ≤ 13 */
+    private boolean esUrgente(Paciente p) {
+        return (p.getSpO2() >= 90 && p.getSpO2() <= 93)
+            || (p.getPresionSistolica() >= 90 && p.getPresionSistolica() <= 100)
+            || p.getTemperatura() >= 38.5
+            || (p.getGcs() >= 9 && p.getGcs() <= 13);
+    }
+
+    /** Nivel 3: 90 ≤ FC ≤ 120, o 38.0 ≤ Temperatura < 38.5, o Dolor ≥ 7 */
+    private boolean esUrgente2(Paciente p) {
+        return (p.getFrecuenciaCardiaca() >= 90 && p.getFrecuenciaCardiaca() <= 120)
+            || (p.getTemperatura() >= 38.0 && p.getTemperatura() < 38.5)
+            || p.getDolor() >= 7;
+    }
+
+    /**
+     * Nivel 5 (se evalúa antes de nivel 4):
+     * El paciente no cumple niveles 1-3 Y su queja pertenece a la lista administrativa.
+     */
+    private boolean esNoUrgente2(Paciente p) {
+        if (p.getQuejaPrincipal() == null) return false;
+        return QUEJAS_ADMINISTRATIVAS.contains(p.getQuejaPrincipal().trim().toLowerCase());
+    }
+}
