@@ -19,8 +19,8 @@ import java.util.Map;
 /**
  * Configuración de Kafka reactivo para msv-asistente-clinico.
  *
- * - KafkaReceiver: escucha eventos de triage (triage.events) para iniciar
- *   la asistencia clínica correspondiente.
+ * - KafkaReceiver: escucha eventos de triage (triaje.eventos) para reconstruir
+ *   el estado de urgencias.
  * - KafkaSender: publica comandos hacia msv-triage (asistente.commands)
  *   cuando necesita informar sobre el estado de la atención.
  *
@@ -35,7 +35,7 @@ public class KafkaConfig {
     @Value("${spring.kafka.consumer.group-id}")
     private String groupId;
 
-    @Value("${app.kafka.topics.triage-events}")
+    @Value("${app.kafka.topics.triaje-eventos}")
     private String triageEventsTopic;
 
     // ----------------------------------------------------------------

@@ -17,6 +17,11 @@ spring:
       max-size: 20
       max-idle-time: 30m
 
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
   # ---------------------------------------------------------------
   # Flyway - Migraciones (usa JDBC, necesita url jdbc separada)
   # ---------------------------------------------------------------
@@ -46,7 +51,7 @@ spring:
 app:
   kafka:
     topics:
-      triage-events: triage.events          # Topic que escucha (publicado por msv-triage)
+      triaje-eventos: triaje.eventos        # Topic que escucha (publicado por msv-triage)
       asistente-commands: asistente.commands # Topic donde publica respuestas/comandos
 
 # ---------------------------------------------------------------
