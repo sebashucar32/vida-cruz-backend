@@ -2,8 +2,10 @@ package com.vidacruz.asistente.infrastructure.adapters.in.kafka;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.vidacruz.asistente.domain.port.in.ProcesarEventoTriagePort;
+import com.vidacruz.asistente.infrastructure.correlacion.Correlacion;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.apache.kafka.common.header.Header;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -15,6 +17,7 @@ import reactor.kafka.receiver.ReceiverRecord;
 import reactor.util.retry.Retry;
 import reactor.util.retry.RetryBackoffSpec;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
@@ -68,7 +71,17 @@ public class TriageEventConsumer {
                             registro.partition(), registro.offset(), error.getMessage());
                     return Mono.empty();
                 })
-                .then(Mono.fromRunnable(() -> registro.receiverOffset().acknowledge()));
+                .doOnSuccess(procesado -> log.info("Evento de triaje atendido [paciente={}, offset={}]",
+                        registro.key(), registro.offset()))
+                .then(Mono.<Void>fromRunnable(() -> registro.receiverOffset().acknowledge()))
+                .contextWrite(contexto -> contexto.put(Correlacion.CLAVE, correlacionDe(registro)));
+    }
+
+    /** Continúa la correlación iniciada en msv-triage. */
+    private String correlacionDe(ReceiverRecord<String, String> registro) {
+        Header cabecera = registro.headers().lastHeader(Correlacion.CABECERA);
+        return Correlacion.validaONueva(
+                cabecera == null ? null : new String(cabecera.value(), StandardCharsets.UTF_8));
     }
 
     private boolean esEventoInvalido(Throwable error) {

@@ -5,13 +5,17 @@ spring:
   application:
     name: msv-asistente-clinico
 
+  # Lleva el correlationId del contexto de Reactor a los logs en cada cambio de hilo
+  reactor:
+    context-propagation: auto
+
   # ---------------------------------------------------------------
   # R2DBC - Conexión reactiva a PostgreSQL
   # ---------------------------------------------------------------
   r2dbc:
     url: r2dbc:postgresql://localhost:5432/db_asistente
-    username: postgres
-    password: postgres
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
     pool:
       initial-size: 5
       max-size: 20
@@ -48,8 +52,8 @@ spring:
   # ---------------------------------------------------------------
   flyway:
     url: jdbc:postgresql://localhost:5432/db_asistente
-    user: postgres
-    password: postgres
+    user: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD}
     enabled: true
 
   # ---------------------------------------------------------------
@@ -70,6 +74,10 @@ spring:
 # Topics personalizados del microservicio
 # ---------------------------------------------------------------
 app:
+  # API key que deben enviar los clientes en la cabecera X-API-Key
+  seguridad:
+    api-key: ${API_KEY}
+
   # RAG: cuántas secciones se recuperan y con qué similitud mínima (0 a 1)
   rag:
     max-resultados: 4
@@ -96,17 +104,26 @@ management:
   endpoints:
     web:
       exposure:
-        include: health, info, metrics
+        include: health, info, metrics, prometheus
   endpoint:
     health:
-      show-details: always
+      show-details: never   # /actuator/health es público: no exponer detalles internos
+      probes:
+        enabled: true       # /actuator/health/liveness y /actuator/health/readiness
+      group:
+        readiness:
+          include: readinessState, redis   # sin Redis no debe recibir tráfico
+  metrics:
+    tags:
+      application: ${spring.application.name}
 
 # ---------------------------------------------------------------
-# Logs
+# Logs: texto en local; JSON (formato ECS) en contenedores, con la variable
+# LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs. Ambos incluyen el correlationId.
 # ---------------------------------------------------------------
 logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "
   level:
     root: INFO
-    com.vidacruz.asistente: DEBUG
-    org.springframework.r2dbc: DEBUG
-    reactor.kafka: DEBUG
+    com.vidacruz.asistente: ${LOG_LEVEL:INFO}

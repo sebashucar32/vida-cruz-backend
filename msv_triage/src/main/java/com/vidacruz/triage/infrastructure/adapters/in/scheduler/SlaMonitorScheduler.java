@@ -1,6 +1,7 @@
 package com.vidacruz.triage.infrastructure.adapters.in.scheduler;
 
 import com.vidacruz.triage.domain.port.in.MonitoreoSlaPort;
+import com.vidacruz.triage.infrastructure.correlacion.Correlacion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -49,6 +50,8 @@ public class SlaMonitorScheduler {
         monitoreoSlaPort.evaluarSlaVencidos()
             .doOnSuccess(v  -> log.debug("Ronda de monitoreo SLA completada"))
             .doOnError(err  -> log.error("Error en ronda de monitoreo SLA: {}", err.getMessage()))
+            // Cada ronda tiene su propio id: enlaza el escalamiento con su evento y su alerta
+            .contextWrite(contexto -> contexto.put(Correlacion.CLAVE, "sla-" + Correlacion.nueva()))
             .subscribe();   // subscribe() necesario porque @Scheduled no es reactivo
     }
 }

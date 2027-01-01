@@ -4,6 +4,7 @@ import com.vidacruz.triage.domain.model.NivelTriage;
 import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.in.MonitoreoSlaPort;
 import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
+import com.vidacruz.triage.domain.port.out.MetricasTriagePort;
 import com.vidacruz.triage.domain.model.AuditEntry;
 import com.vidacruz.triage.domain.model.AlertaEscalamiento;
 import com.vidacruz.triage.domain.port.out.AlertaEscalamientoPort;
@@ -45,6 +46,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
     private final PacienteEventoPort eventoPort;
     private final AlertaEscalamientoPort alertaEscalamientoPort;
     private final TransaccionPort transaccionPort;
+    private final MetricasTriagePort metricas;
 
     // SLA configurables en segundos (permiten pruebas sin esperar minutos reales)
     private final Map<NivelTriage, Long> slaSegundos;
@@ -55,6 +57,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
             PacienteEventoPort eventoPort,
             AlertaEscalamientoPort alertaEscalamientoPort,
             TransaccionPort transaccionPort,
+            MetricasTriagePort metricas,
             @Value("${app.sla.critico-segundos:300}")    long slaCritico,
             @Value("${app.sla.urgente-segundos:600}")    long slaUrgente,
             @Value("${app.sla.urgente2-segundos:1800}")  long slaUrgente2,
@@ -66,6 +69,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
         this.eventoPort     = eventoPort;
         this.alertaEscalamientoPort = alertaEscalamientoPort;
         this.transaccionPort = transaccionPort;
+        this.metricas = metricas;
         this.slaSegundos = Map.of(
             NivelTriage.CRITICO,      slaCritico,
             NivelTriage.URGENTE,      slaUrgente,
@@ -136,6 +140,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
         return transaccionPort.ejecutar(marcarConAuditoria)
             .flatMap(marcado -> {
                 paciente.marcarEscalado();
+                metricas.pacienteEscalado(paciente.getNivelTriage());
                 log.info("Paciente {} escalado [nivel={}]", paciente.getId(), paciente.getNivelTriage());
                 return notificarEscalamiento(paciente);
             })

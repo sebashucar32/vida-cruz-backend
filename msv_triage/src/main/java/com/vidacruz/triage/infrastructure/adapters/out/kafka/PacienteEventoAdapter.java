@@ -2,19 +2,16 @@ package com.vidacruz.triage.infrastructure.adapters.out.kafka;
 
 import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
-import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
-import reactor.kafka.sender.KafkaSender;
-import reactor.kafka.sender.SenderRecord;
 
 /**
  * Adaptador de salida: publica eventos de paciente en Kafka.
  *
- * Usa el KafkaSender reactivo configurado en KafkaConfig.
+ * El envío y la cabecera de correlación los resuelve PublicadorKafka.
  * El payload JSON se construye directamente para evitar dependencias extra;
  * Jackson ya está disponible transitivamente con WebFlux si se necesitase.
  *
@@ -29,13 +26,13 @@ public class PacienteEventoAdapter implements PacienteEventoPort {
 
     private static final Logger log = LoggerFactory.getLogger(PacienteEventoAdapter.class);
 
-    private final KafkaSender<String, String> kafkaSender;
+    private final PublicadorKafka publicador;
     private final String topic;
 
     public PacienteEventoAdapter(
-            KafkaSender<String, String> kafkaSender,
+            PublicadorKafka publicador,
             @Value("${app.kafka.topics.triage-eventos}") String topic) {
-        this.kafkaSender = kafkaSender;
+        this.publicador = publicador;
         this.topic = topic;
     }
 
@@ -67,17 +64,13 @@ public class PacienteEventoAdapter implements PacienteEventoPort {
         String payload = buildPayload(tipoEvento, paciente);
         String key = paciente.getId().toString();
 
-        ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
-        SenderRecord<String, String, String> senderRecord = SenderRecord.create(record, key);
-
-        return kafkaSender.send(Mono.just(senderRecord))
-                .doOnNext(result -> log.info(
+        return publicador.enviar(topic, key, payload)
+                .doOnSuccess(enviado -> log.info(
                         "Evento publicado [topic={}, evento={}, pacienteId={}]",
                         topic, tipoEvento, key))
                 .doOnError(err -> log.error(
                         "Error publicando evento Kafka [evento={}, pacienteId={}]: {}",
-                        tipoEvento, key, err.getMessage()))
-                .then();
+                        tipoEvento, key, err.getMessage()));
     }
 
     private String buildPayload(String tipoEvento, Paciente p) {

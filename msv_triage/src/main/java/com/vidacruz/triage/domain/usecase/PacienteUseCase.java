@@ -5,6 +5,7 @@ import com.vidacruz.triage.domain.model.NivelTriage;
 import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.in.RegistrarPacientePort;
 import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
+import com.vidacruz.triage.domain.port.out.MetricasTriagePort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
 import com.vidacruz.triage.domain.port.out.TransaccionPort;
@@ -41,15 +42,18 @@ public class PacienteUseCase implements RegistrarPacientePort {
     private final AuditoriaRepositoryPort auditoriaPort;
     private final PacienteEventoPort eventoPort;
     private final TransaccionPort transaccionPort;
+    private final MetricasTriagePort metricas;
 
     public PacienteUseCase(PacienteRepositoryPort repositoryPort,
                            AuditoriaRepositoryPort auditoriaPort,
                            PacienteEventoPort eventoPort,
-                           TransaccionPort transaccionPort) {
+                           TransaccionPort transaccionPort,
+                           MetricasTriagePort metricas) {
         this.repositoryPort = repositoryPort;
         this.auditoriaPort = auditoriaPort;
         this.eventoPort = eventoPort;
         this.transaccionPort = transaccionPort;
+        this.metricas = metricas;
     }
 
     @Override
@@ -65,6 +69,7 @@ public class PacienteUseCase implements RegistrarPacientePort {
             .flatMap(guardado -> auditoriaPort.registrar(auditEntry).thenReturn(guardado));
 
         return transaccionPort.ejecutar(guardarConAuditoria)
+            .doOnNext(guardado -> metricas.pacienteClasificado(guardado.getNivelTriage()))
             .flatMap(guardado -> eventoPort.publicarPacienteRegistrado(guardado)
                 .thenReturn(guardado));
     }

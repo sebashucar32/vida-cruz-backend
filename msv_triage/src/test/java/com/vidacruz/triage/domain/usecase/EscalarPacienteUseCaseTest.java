@@ -7,6 +7,7 @@ import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
 import com.vidacruz.triage.domain.port.out.TransaccionPort;
+import com.vidacruz.triage.domain.port.out.MetricasTriagePort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -46,6 +47,9 @@ class EscalarPacienteUseCaseTest {
     @Mock
     private AlertaEscalamientoPort alertas;
 
+    @Mock
+    private MetricasTriagePort metricas;
+
     @Test
     void publicaLaAlertaCuandoEscalaUnPaciente() {
         Paciente paciente = new Paciente(
@@ -80,6 +84,7 @@ class EscalarPacienteUseCaseTest {
                 eventos,
                 alertas,
                 SIN_TRANSACCION,
+                metricas,
                 300,
                 600,
                 1800,
@@ -122,6 +127,7 @@ class EscalarPacienteUseCaseTest {
                 eventos,
                 alertas,
                 SIN_TRANSACCION,
+                metricas,
                 300,
                 600,
                 1800,
@@ -151,6 +157,7 @@ class EscalarPacienteUseCaseTest {
         StepVerifier.create(casoDeUso().evaluarSlaVencidos()).verifyComplete();
 
         verify(eventos).publicarPacienteEscalado(critico);
+        verify(metricas).pacienteEscalado(NivelTriage.CRITICO);
         verify(pacientes, never()).marcarComoEscalado(urgente.getId());
     }
 
@@ -163,7 +170,7 @@ class EscalarPacienteUseCaseTest {
 
         StepVerifier.create(casoDeUso().evaluarSlaVencidos()).verifyComplete();
 
-        org.mockito.Mockito.verifyNoInteractions(auditoria, eventos, alertas);
+        org.mockito.Mockito.verifyNoInteractions(auditoria, eventos, alertas, metricas);
     }
 
     @Test
@@ -193,7 +200,7 @@ class EscalarPacienteUseCaseTest {
 
     private EscalarPacienteUseCase casoDeUso() {
         return new EscalarPacienteUseCase(
-                pacientes, auditoria, eventos, alertas, SIN_TRANSACCION, 300, 600, 1800, 3600, 7200);
+                pacientes, auditoria, eventos, alertas, SIN_TRANSACCION, metricas, 300, 600, 1800, 3600, 7200);
     }
 
     private Paciente esperando(NivelTriage nivel, long minutos) {

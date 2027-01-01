@@ -2,14 +2,11 @@ package com.vidacruz.triage.infrastructure.adapters.out.kafka;
 
 import com.vidacruz.triage.domain.model.AlertaEscalamiento;
 import com.vidacruz.triage.domain.port.out.AlertaEscalamientoPort;
-import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
-import reactor.kafka.sender.KafkaSender;
-import reactor.kafka.sender.SenderRecord;
 import reactor.util.retry.Retry;
 
 import java.time.Duration;
@@ -19,15 +16,15 @@ public class AlertaEscalamientoKafkaAdapter implements AlertaEscalamientoPort {
 
     private static final Logger log = LoggerFactory.getLogger(AlertaEscalamientoKafkaAdapter.class);
 
-    private final KafkaSender<String, String> kafkaSender;
+    private final PublicadorKafka publicador;
     private final String alertasTopic;
     private final String dlqTopic;
 
     public AlertaEscalamientoKafkaAdapter(
-            KafkaSender<String, String> kafkaSender,
+            PublicadorKafka publicador,
             @Value("${app.kafka.topics.alertas}") String alertasTopic,
             @Value("${app.kafka.topics.alertas-dlq}") String dlqTopic) {
-        this.kafkaSender = kafkaSender;
+        this.publicador = publicador;
         this.alertasTopic = alertasTopic;
         this.dlqTopic = dlqTopic;
     }
@@ -52,15 +49,12 @@ public class AlertaEscalamientoKafkaAdapter implements AlertaEscalamientoPort {
     }
 
     private Mono<Void> enviar(String topic, String key, String payload) {
-        ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
-        SenderRecord<String, String, String> senderRecord = SenderRecord.create(record, key);
-        return kafkaSender.send(Mono.just(senderRecord))
-                .doOnNext(result -> log.info(
+        return publicador.enviar(topic, key, payload)
+                .doOnSuccess(enviado -> log.info(
                         "Alerta publicada [topic={}, paciente={}]", topic, key))
                 .doOnError(error -> log.error(
                         "Fallo publicando alerta [topic={}, paciente={}, error={}]",
-                        topic, key, error.getMessage()))
-                .then();
+                        topic, key, error.getMessage()));
     }
 
     private String buildPayload(AlertaEscalamiento alerta) {

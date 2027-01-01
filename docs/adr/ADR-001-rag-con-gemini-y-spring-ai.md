@@ -28,7 +28,7 @@ fuente (RN-05), y tolerar la caída del proveedor de IA. El presupuesto de la pr
 
 ## Consecuencias
 
-- Spring AI 1.1 exige Spring Boot 3.4/3.5: el asistente pasa de 3.2.5 a 3.5.15. `msv-triage` no cambia.
+- Spring AI 1.1 exige Spring Boot 3.4/3.5: ambos servicios usan 3.5.15.
 - En el plan gratuito Google puede usar el contenido enviado para mejorar sus productos. Es aceptable
   con el corpus y preguntas de prueba; **con datos de pacientes hace falta un plan de pago**.
 - El cliente de Spring AI es bloqueante: se ejecuta en `boundedElastic`, fuera del event loop.

@@ -6,6 +6,7 @@ import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
 import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
 import com.vidacruz.triage.domain.port.out.TransaccionPort;
+import com.vidacruz.triage.domain.port.out.MetricasTriagePort;
 import com.vidacruz.triage.domain.model.AuditEntry;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -48,13 +49,16 @@ class PacienteUseCaseTest {
     private AuditoriaRepositoryPort auditoriaPort;
 
     @Mock
+    private MetricasTriagePort metricas;
+
+    @Mock
     private PacienteEventoPort eventoPort;
 
     private PacienteUseCase useCase;
 
     @BeforeEach
     void setUp() {
-        useCase = new PacienteUseCase(repositoryPort, auditoriaPort, eventoPort, SIN_TRANSACCION);
+        useCase = new PacienteUseCase(repositoryPort, auditoriaPort, eventoPort, SIN_TRANSACCION, metricas);
     }
 
     // ----------------------------------------------------------------
@@ -200,6 +204,7 @@ class PacienteUseCaseTest {
 
         verify(repositoryPort, times(1)).guardar(any());
         verify(eventoPort, times(1)).publicarPacienteRegistrado(any());
+        verify(metricas).pacienteClasificado(NivelTriage.NO_URGENTE);
     }
 
     @Test

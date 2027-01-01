@@ -1,6 +1,6 @@
 # msv-triage
 
-Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasifica automáticamente por nivel de urgencia, gestiona sus transiciones de estado clínico y publica los eventos correspondientes en Kafka.
+Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasifica automáticamente por nivel de urgencia, gestiona sus transiciones de estado clínico y publica los eventos correspondientes en Kafka. Visión general y diagrama en el [README principal](../README.md).
 
 ---
 
@@ -24,10 +24,10 @@ Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasif
 | Tecnología        | Versión   | Rol                                       |
 |-------------------|-----------|-------------------------------------------|
 | Java              | 17        | Lenguaje base                             |
-| Spring Boot       | 3.2.5     | Framework principal                       |
-| Spring WebFlux    | 3.2.5     | API REST reactiva (non-blocking)          |
-| Reactor Kafka     | latest    | Productor Kafka reactivo                  |
-| Spring Data R2DBC | 3.2.5     | Persistencia reactiva en PostgreSQL       |
+| Spring Boot       | 3.5.15    | Framework principal                       |
+| Spring WebFlux    | 6.2       | API REST reactiva (non-blocking)          |
+| Reactor Kafka     | 1.3       | Productor Kafka reactivo                  |
+| Spring Data R2DBC | 3.5       | Persistencia reactiva en PostgreSQL       |
 | PostgreSQL        | 15+       | Base de datos relacional                  |
 | Flyway            | incluido  | Migraciones de base de datos              |
 | Maven             | 3.9+      | Gestión de dependencias y build           |
@@ -39,49 +39,29 @@ Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasif
 ```
 com.vidacruz.triage
 │
-├── domain/                                  ← Núcleo del negocio (sin dependencias de frameworks)
-│   ├── model/
-│   │   ├── Paciente.java                    ← Entidad de dominio con signos vitales y estado
-│   │   ├── NivelTriage.java                 ← Enum con los 5 niveles y su SLA en minutos
-│   │   ├── AuditEntry.java                  ← Registro inmutable de auditoría (RN-04)
-│   │   └── TransicionEstadoInvalidaException.java  ← Excepción para transiciones inválidas (→ 409)
+├── domain/                    ← Núcleo del negocio
+│   ├── model/                 ← Paciente, NivelTriage (con su SLA), AuditEntry, alerta y reporte
 │   ├── port/
-│   │   ├── in/
-│   │   │   ├── RegistrarPacientePort.java   ← Contrato para el POST de registro
-│   │   │   ├── ActualizarEstadoPort.java    ← Contrato para el PATCH de estado
-│   │   │   └── ObtenerPacientePort.java     ← Contrato para el GET de paciente
-│   │   └── out/
-│   │       ├── PacienteRepositoryPort.java  ← Contrato de persistencia (guardar, buscar, actualizar)
-│   │       ├── AuditoriaRepositoryPort.java ← Contrato de persistencia de auditoría
-│   │       └── PacienteEventoPort.java      ← Contrato de publicación Kafka (3 eventos)
+│   │   ├── in/                ← Registrar, actualizar estado, consultar, monitorear SLA, reporte
+│   │   └── out/               ← Persistencia, auditoría, transacción, eventos, alertas y métricas
 │   └── usecase/
-│       ├── PacienteUseCase.java             ← Lógica RN-01 + orquestación registro
-│       ├── ActualizarEstadoUseCase.java     ← Validación de transición + auditoría + evento
-│       └── ObtenerPacienteUseCase.java      ← Consulta por ID
+│       ├── PacienteUseCase            ← Clasificación RN-01 y registro
+│       ├── ActualizarEstadoUseCase    ← Transiciones válidas
+│       ├── EscalarPacienteUseCase     ← SLA vencidos y escalamiento (RN-02, RN-03)
+│       ├── ObtenerPacienteUseCase
+│       └── ReporteOperacionUseCase
 │
 └── infrastructure/
     ├── adapters/
     │   ├── in/
-    │   │   └── web/
-    │   │       ├── PacienteController.java          ← POST, PATCH y GET
-    │   │       ├── RegistrarPacienteRequest.java     ← DTO entrada registro
-    │   │       ├── RegistrarPacienteResponse.java    ← DTO salida registro
-    │   │       ├── ActualizarEstadoRequest.java      ← DTO entrada PATCH
-    │   │       ├── PacienteDetalleResponse.java      ← DTO salida PATCH y GET
-    │   │       └── GlobalExceptionHandler.java       ← 400, 409 con mensajes claros
+    │   │   ├── web/           ← Controladores, DTO y manejo de errores
+    │   │   └── scheduler/     ← Ronda periódica de SLA
     │   └── out/
-    │       ├── kafka/
-    │       │   └── PacienteEventoAdapter.java        ← Publica los 3 eventos en triaje.eventos
-    │       └── persistence/
-    │           ├── PacienteEntity.java               ← Entidad R2DBC (tabla pacientes)
-    │           ├── PacienteR2dbcRepository.java      ← Repositorio reactivo Spring Data
-    │           ├── PacientePersistenceAdapter.java   ← Mapeo dominio ↔ entidad (guardar, buscar, actualizar)
-    │           ├── AuditoriaEntity.java              ← Entidad R2DBC (tabla auditoria_eventos)
-    │           ├── AuditoriaR2dbcRepository.java     ← Repositorio reactivo de auditoría
-    │           └── AuditoriaPersistenceAdapter.java  ← Persiste entradas de auditoría
-    └── config/
-        ├── KafkaConfig.java         ← KafkaSender reactivo
-        └── R2dbcConfig.java         ← R2DBC + ejecución de Flyway
+    │       ├── kafka/         ← Eventos y alertas
+    │       ├── metrics/       ← Contadores por nivel
+    │       └── persistence/   ← R2DBC, transacciones y consulta del reporte
+    ├── correlacion/           ← X-Correlation-Id en HTTP, Kafka y logs
+    └── config/                ← API key, Kafka, R2DBC y Flyway
 ```
 
 **Regla clave:** `domain` no importa nada de `infrastructure`. La dependencia siempre va de infrastructure → domain.
@@ -330,7 +310,7 @@ Devuelve una serie agrupada por hora para los pacientes registrados dentro del
 rango ISO 8601 indicado por `desde` y `hasta`.
 
 ```bash
-curl "http://localhost:8081/triage/reportes/operacion?desde=2026-12-31T10:00:00Z&hasta=2026-12-31T12:00:00Z"
+curl -H "X-API-Key: $API_KEY" "http://localhost:8081/triage/reportes/operacion?desde=2026-12-31T10:00:00Z&hasta=2026-12-31T12:00:00Z"
 ```
 
 Respuesta de ejemplo:
@@ -374,6 +354,36 @@ agregados filtrados por nivel y `PERCENTILE_CONT` para el percentil 95.
 
 ---
 
+## Observabilidad
+
+**Probes** (públicos, sin API key):
+
+- `/actuator/health/liveness`: el proceso está vivo.
+- `/actuator/health/readiness`: puede recibir tráfico; comprueba PostgreSQL.
+
+**Métricas** en `/actuator/prometheus` y `/actuator/metrics` (requieren `X-API-Key`):
+
+| Métrica | Etiquetas | Descripción |
+|---|---|---|
+| `triage.pacientes.clasificados` | `nivel` | Pacientes registrados por nivel |
+| `triage.pacientes.escalados` | `nivel` | Pacientes escalados por superar su SLA |
+| `http.server.requests` | `uri`, `status` | Peticiones HTTP y su latencia |
+
+**Logs con correlación.** Cada petición recibe un `X-Correlation-Id` (se respeta el que envíe el cliente),
+que vuelve en la respuesta, aparece en todos los logs y viaja como cabecera de Kafka. Con el mismo id se
+sigue una operación desde `msv-triage` hasta `msv-asistente-clinico`. En contenedores los logs salen en
+JSON (formato ECS).
+
+---
+
+## Seguridad
+
+Todos los endpoints exigen la cabecera `X-API-Key` con el valor de la variable de entorno `API_KEY`;
+sin ella responden `401`. Solo `/actuator/health` es público, para los probes. El servicio no arranca si
+`API_KEY` falta o tiene menos de 16 caracteres. Decisión en [ADR-003](../docs/adr/ADR-003-autenticacion-por-api-key.md).
+
+---
+
 ## Configuración
 
 Todas las propiedades están en `src/main/resources/application.yml`.
@@ -381,8 +391,9 @@ Todas las propiedades están en `src/main/resources/application.yml`.
 | Propiedad                            | Valor por defecto                            | Descripción                     |
 |--------------------------------------|----------------------------------------------|---------------------------------|
 | `spring.r2dbc.url`                   | `r2dbc:postgresql://localhost:5432/db_triage` | URL R2DBC                      |
-| `spring.r2dbc.username`              | `postgres`                                   | Usuario de base de datos        |
-| `spring.r2dbc.password`              | `postgres`                                   | Contraseña                      |
+| `DB_USERNAME`                        | `postgres`                                   | Usuario de base de datos        |
+| `DB_PASSWORD`                        | — (obligatoria)                              | Contraseña                      |
+| `API_KEY`                            | — (obligatoria)                              | Key de acceso a la API          |
 | `spring.flyway.url`                  | `jdbc:postgresql://localhost:5432/db_triage` | URL JDBC para Flyway            |
 | `spring.kafka.bootstrap-servers`     | `localhost:9092`                             | Broker Kafka                    |
 | `app.kafka.topics.triage-eventos`    | `triaje.eventos`                             | Topic de eventos de pacientes   |
@@ -391,28 +402,33 @@ Todas las propiedades están en `src/main/resources/application.yml`.
 
 ---
 
-## Requisitos previos
+## Ejecutar sin Docker
 
-- **Java 17** (`java -version`)
-- **Maven 3.9+** (`mvn -version`)
-- **PostgreSQL 15+** con la base de datos `db_triage` creada
-- **Kafka** corriendo en `localhost:9092`
-
-```sql
-CREATE DATABASE db_triage;
-```
-
-Flyway ejecuta automáticamente las migraciones al arrancar.
-
----
-
-## Ejecutar el microservicio
+Se necesitan Java 17, Maven 3.9 y la infraestructura levantada. Lo más simple es usar la de Docker,
+desde la raíz del repositorio y con el archivo `.env` completo:
 
 ```bash
+docker compose up -d postgres zookeeper kafka
+```
+
+El servicio lee las credenciales de variables de entorno, que deben coincidir con las del `.env`:
+
+```bash
+export API_KEY=...  DB_PASSWORD=...
 mvn spring-boot:run
 ```
 
+En PowerShell: `$env:API_KEY="..."; $env:DB_PASSWORD="..."`. Flyway aplica las migraciones al arrancar.
+
+Comprobar que está arriba:
+
 ```bash
-# Health check
 curl http://localhost:8081/actuator/health
+# {"status":"UP"}
+```
+
+Para probar el escalamiento sin esperar 5 minutos, reducir el SLA y el intervalo:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.arguments="--app.sla.critico-segundos=30 --app.sla.intervalo-ms=5000"
 ```

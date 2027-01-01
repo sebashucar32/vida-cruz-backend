@@ -53,17 +53,26 @@ No es necesario incluir Maven Wrapper (`mvnw` y `.mvn`) porque Maven ya viene in
 
 ---
 
-## Configurar la API key de Gemini
+## Configurar el archivo `.env`
 
-El asistente clínico usa Gemini (plan gratuito, sin tarjeta). Crear una key en
-[Google AI Studio](https://aistudio.google.com), copiar `.env.example` como `.env` y completarla:
+Copiar `.env.example` como `.env` y completar las tres variables:
+
+| Variable | Obligatoria | Uso |
+|---|---|---|
+| `API_KEY` | Sí | La envían los clientes en la cabecera `X-API-Key` (mínimo 16 caracteres) |
+| `DB_PASSWORD` | Sí | Contraseña de PostgreSQL |
+| `GEMINI_API_KEY` | No | Key gratuita de [Google AI Studio](https://aistudio.google.com). Sin ella, `/asistente/consulta` responde 503 |
+
+`.env` está en `.gitignore`: no debe subirse al repositorio.
+
+### Cambiar la contraseña de una base de datos que ya existe
+
+PostgreSQL solo usa `DB_PASSWORD` al crear el volumen. Si la base de datos ya existe, cambiarla antes
+también dentro de PostgreSQL, con el mismo valor del `.env`:
 
 ```bash
-GEMINI_API_KEY=tu-key
+docker exec -it vidacruz-postgres psql -U postgres -c "\password postgres"
 ```
-
-`.env` está en `.gitignore`: la key no debe subirse al repositorio. Sin key la plataforma arranca
-igual, pero `/asistente/consulta` responde 503.
 
 ---
 
@@ -125,7 +134,7 @@ http://localhost:8090
 
 Desde ahí se pueden inspeccionar los topics, mensajes publicados y estado de los consumer groups.
 
-Los topics `triage.events` y `asistente.commands` se crean automáticamente cuando Kafka recibe solicitudes de acceso a ellos, siempre que la configuración de auto-creación esté habilitada.
+Los topics `triaje.eventos`, `triaje.alertas` y `triaje.alertas.dlq` se crean automáticamente cuando Kafka recibe solicitudes de acceso a ellos, siempre que la configuración de auto-creación esté habilitada.
 
 ### Conexión directa a PostgreSQL
 
@@ -245,7 +254,7 @@ Los microservicios utilizan:
 - PostgreSQL JDBC para la conexión de Flyway.
 - `r2dbc-postgresql` para las operaciones reactivas de base de datos.
 
-Las dependencias están gestionadas mediante Spring Boot 3.2.5.
+Las dependencias están gestionadas mediante Spring Boot 3.5.15.
 
 Si se modifica la configuración de dependencias, reconstruir las imágenes:
 

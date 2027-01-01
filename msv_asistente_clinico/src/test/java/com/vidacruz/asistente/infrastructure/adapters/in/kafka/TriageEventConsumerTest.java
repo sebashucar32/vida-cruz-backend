@@ -63,6 +63,19 @@ class TriageEventConsumerTest {
         verify(offset1).acknowledge();
     }
 
+    @Test
+    void continuaLaCorrelacionIniciadaEnTriage() {
+        List<String> correlaciones = new ArrayList<>();
+        TriageEventConsumer consumer = consumidor(evento -> Mono.deferContextual(contexto -> {
+            correlaciones.add(contexto.get("correlationId"));
+            return Mono.empty();
+        }));
+
+        StepVerifier.create(consumer.consumir()).verifyComplete();
+
+        assertEquals("corr-e1", correlaciones.get(0));
+    }
+
     @SuppressWarnings("unchecked")
     private TriageEventConsumer consumidor(ProcesarEventoTriagePort port) {
         KafkaReceiver<String, String> receiver = mock(KafkaReceiver.class);
@@ -71,6 +84,8 @@ class TriageEventConsumerTest {
     }
 
     private ReceiverRecord<String, String> registro(String valor, ReceiverOffset offset) {
-        return new ReceiverRecord<>(new ConsumerRecord<>("triaje.eventos", 0, 0, "k", valor), offset);
+        ConsumerRecord<String, String> registro = new ConsumerRecord<>("triaje.eventos", 0, 0, "k", valor);
+        registro.headers().add("X-Correlation-Id", ("corr-" + valor).getBytes());
+        return new ReceiverRecord<>(registro, offset);
     }
 }

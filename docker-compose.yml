@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el archivo .env}
       POSTGRES_MULTIPLE_DATABASES: db_triage,db_asistente
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -156,18 +156,18 @@ services:
     environment:
       # Reemplaza los valores localhost del application.yml
       SPRING_R2DBC_URL: r2dbc:postgresql://postgres:5432/db_triage
-      SPRING_R2DBC_USERNAME: postgres
-      SPRING_R2DBC_PASSWORD: postgres
+      API_KEY: ${API_KEY:?Definir API_KEY en el archivo .env}
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el archivo .env}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres:5432/db_triage
-      SPRING_FLYWAY_USER: postgres
-      SPRING_FLYWAY_PASSWORD: postgres
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs   # logs en JSON
     ports:
       - "8081:8081"
     networks:
       - vidacruz-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness || exit 1"]
       interval: 20s
       timeout: 10s
       retries: 5
@@ -192,23 +192,23 @@ services:
         condition: service_healthy
     environment:
       SPRING_R2DBC_URL: r2dbc:postgresql://postgres:5432/db_asistente
-      SPRING_R2DBC_USERNAME: postgres
-      SPRING_R2DBC_PASSWORD: postgres
+      API_KEY: ${API_KEY:?Definir API_KEY en el archivo .env}
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en el archivo .env}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres:5432/db_asistente
-      SPRING_FLYWAY_USER: postgres
-      SPRING_FLYWAY_PASSWORD: postgres
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       # La key se lee del archivo .env (ver .env.example). Sin ella, /asistente/consulta responde 503.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-sin-configurar}
       GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs   # logs en JSON
     ports:
       - "8082:8082"
     networks:
       - vidacruz-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness || exit 1"]
       interval: 20s
       timeout: 10s
       retries: 5
