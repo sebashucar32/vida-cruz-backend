@@ -14,6 +14,7 @@ Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasif
 | Consulta de paciente      | Devuelve datos completos, estado actual, flag de escalado y tiempo en estado actual  |
 | Auditoría clínica (RN-04) | Registra cada cambio de estado con timestamp, estados y tipo de evento               |
 | Publicación de eventos    | Publica eventos en el topic Kafka `triaje.eventos`                                   |
+| Reporte de operación      | Agrupa registros por hora y calcula esperas promedio y p95 desde PostgreSQL           |
 
 ---
 
@@ -258,6 +259,47 @@ La auditoría no tiene endpoint de eliminación.
 | `triaje.eventos` | `paciente_registrado`  | Al completar el POST de registro         |
 | `triaje.eventos` | `paciente_en_consulta` | Al hacer PATCH con estado EN_CONSULTA    |
 | `triaje.eventos` | `paciente_alta`        | Al hacer PATCH con estado ALTA           |
+
+---
+
+## Reporte de operación
+
+### `GET /triage/reportes/operacion`
+
+Devuelve una serie agrupada por hora para los pacientes registrados dentro del
+rango ISO 8601 indicado por `desde` y `hasta`.
+
+```bash
+curl "http://localhost:8081/triage/reportes/operacion?desde=2026-12-31T10:00:00Z&hasta=2026-12-31T12:00:00Z"
+```
+
+Respuesta de ejemplo:
+
+```json
+[
+  {
+    "hora": "2026-12-31T10:00:00Z",
+    "totalPacientes": 5,
+    "conteoPorNivel": {
+      "CRITICO": 1,
+      "URGENTE": 2,
+      "URGENTE_2": 1,
+      "NO_URGENTE": 1,
+      "NO_URGENTE_2": 0
+    },
+    "tiempoPromedioEsperaMinutos": 8.5,
+    "p95EsperaMinutos": 14.0
+  }
+]
+```
+
+El tiempo de espera se calcula desde `fecha_registro` hasta la primera entrada
+a consulta registrada en `auditoria_eventos` (`estado_nuevo = EN_CONSULTA`).
+Los pacientes sin entrada a consulta no participan en promedio ni p95.
+
+La consulta avanzada utilizada por el repositorio está en
+`src/main/resources/sql/reporte-operacion.sql`. Usa `ROW_NUMBER()` con `OVER`,
+agregados filtrados por nivel y `PERCENTILE_CONT` para el percentil 95.
 
 ---
 
