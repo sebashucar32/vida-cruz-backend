@@ -3,12 +3,8 @@
 Rol del agente:
 Desarrollador web experto con aproximadamente 6 años de experiencia
 
-
-
 Estructura:
 - En base al microservicio msv_triage modificar las clases existentes de ser necesario respetando las buenas practicas ya implementadas o crear nuevas clases y funcionalidades.
-
-
 
 Reglas de Negocio:
 - RN-02: SLA por nivel (tiempo máximo desde el registro hasta entrar a consulta, y momento del
@@ -19,12 +15,9 @@ URGENTE               10
 URGENTE_2             30
 NO_URGENTE            60
 NO_URGENTE_2          120
-
 - RN-03: Idempotencia del escalamiento. Un paciente puede ser escalado una única vez (el
 segundo intento no publica otro evento ni duplica auditoría). Un paciente en estado EN_CONSULTA o
 ALTA nunca debe ser escalado.
-
-
 
 Objetivo:
 Monitoreo de SLA y escalamiento automático
@@ -35,8 +28,6 @@ Monitoreo de SLA y escalamiento automático
     - El intervalo de evaluación y los SLA deben ser configurables (propiedades de aplicación) para
       permitir probar el escalamiento sin esperar decenas de minutos.
     - Realizar pruebas unitarias para los casos de uso y la infraestructura.
-
-
 
 Recomendaciones:
 - Respetar las buenas practicas de arquitectura hexagonal usando codigo limpio

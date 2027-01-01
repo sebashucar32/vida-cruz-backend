@@ -5,6 +5,8 @@ import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.in.MonitoreoSlaPort;
 import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
 import com.vidacruz.triage.domain.model.AuditEntry;
+import com.vidacruz.triage.domain.model.AlertaEscalamiento;
+import com.vidacruz.triage.domain.port.out.AlertaEscalamientoPort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
 import org.slf4j.Logger;
@@ -39,6 +41,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
     private final PacienteRepositoryPort repositoryPort;
     private final AuditoriaRepositoryPort auditoriaPort;
     private final PacienteEventoPort eventoPort;
+    private final AlertaEscalamientoPort alertaEscalamientoPort;
 
     // SLA configurables en segundos (permiten pruebas sin esperar minutos reales)
     private final Map<NivelTriage, Long> slaSegundos;
@@ -47,6 +50,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
             PacienteRepositoryPort repositoryPort,
             AuditoriaRepositoryPort auditoriaPort,
             PacienteEventoPort eventoPort,
+            AlertaEscalamientoPort alertaEscalamientoPort,
             @Value("${app.sla.critico-segundos:300}")    long slaCritico,
             @Value("${app.sla.urgente-segundos:600}")    long slaUrgente,
             @Value("${app.sla.urgente2-segundos:1800}")  long slaUrgente2,
@@ -56,6 +60,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
         this.repositoryPort = repositoryPort;
         this.auditoriaPort  = auditoriaPort;
         this.eventoPort     = eventoPort;
+        this.alertaEscalamientoPort = alertaEscalamientoPort;
         this.slaSegundos = Map.of(
             NivelTriage.CRITICO,      slaCritico,
             NivelTriage.URGENTE,      slaUrgente,
@@ -133,7 +138,20 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
 
         return repositoryPort.marcarComoEscalado(paciente.getId())
             .then(auditoriaPort.registrar(auditEntry))
-            .then(eventoPort.publicarPacienteEscalado(paciente))
+            .then(eventoPort.publicarPacienteEscalado(paciente)
+                .onErrorResume(error -> {
+                    log.error("No se pudo publicar el evento principal de escalamiento del paciente {}: {}",
+                            paciente.getId(), error.getMessage());
+                    return Mono.empty();
+                }))
+            .then(alertaEscalamientoPort.publicar(new AlertaEscalamiento(
+                paciente.getId(),
+                paciente.getNivelTriage().name(),
+                paciente.getNivelTriage().getSlaMinutos(),
+                paciente.getEstado(),
+                paciente.getFechaRegistro(),
+                Instant.now()
+            )))
             .doOnSuccess(v -> log.info("Paciente {} escalado correctamente", paciente.getId()))
             .doOnError(err -> log.error("Error escalando paciente {}: {}", paciente.getId(), err.getMessage()));
     }

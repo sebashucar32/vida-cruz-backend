@@ -33,7 +33,7 @@ public class ReporteOperacionPersistenceAdapter implements ReporteOperacionRepos
         return databaseClient.sql(sql)
                 .bind("desde", desde)
                 .bind("hasta", hasta)
-                .map(this::mapear)
+                .map((row, rowMetadata) -> mapear(row))
                 .all();
     }
 

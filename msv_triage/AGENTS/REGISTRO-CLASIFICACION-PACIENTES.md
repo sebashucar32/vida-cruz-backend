@@ -3,8 +3,6 @@
 Rol del agente:
 Desarrollador web experto con aproximadamente 6 años de experiencia
 
-
-
 Estructura:
 - Crear un modelo llamado 'Paciente' se crea en el dominio carpeta model
 - El 'Paciente' tendra la siguientes atributos para su Clase nombre completo, edad, frecuencia cardíaca (bpm), 
@@ -12,8 +10,6 @@ presión sistólica (mmHg), presión diastólica (mmHg), SpO2 (%), temperatura (
 dolor (texto).
 - Crear el caso de uso que ira relacionado a la logica del negocio del Paciente llamado 'PacienteUseCase'
 - Crear la logica en el kafka la idea es usar esta tecnologia para el manejo de los eventos
-
-
 
 Validaciones de Datos:
 - Frecuencia cardíaca
@@ -35,8 +31,6 @@ Validaciones de Datos:
 - Nombre
   - Rango válido: 3 – 100 caracteres
 
-
-
 Reglas de Negocio:
 - RN-01: Clasificación por nivel de triaje. Evaluar las condiciones en el orden indicado; el
 primer nivel que se cumpla determina la clasificación. Si varias condiciones de distintos niveles se
@@ -48,7 +42,6 @@ Nivel         Nombre            Condiciones (cualquiera)
 4             NO_URGENTE        No cumple ninguna condición de los niveles 1-3
 5             NO_URGENTE_2      Clasifica como nivel 4 y la queja principal pertenece a la lista de quejas
 administrativas (ver Datos de Referencia)
-
 - RN-02: SLA por nivel (tiempo máximo desde el registro hasta entrar a consulta, y momento del
 escalamiento):
 Nivel                 SLA (minutos)
@@ -57,8 +50,6 @@ URGENTE               10
 URGENTE_2             30
 NO_URGENTE            60
 NO_URGENTE_2          120
-
-
 
 Objetivo:
 Registrar pacientes para el msv_triage 
@@ -69,12 +60,9 @@ Registrar pacientes para el msv_triage
     - La respuesta debe incluir: id , nivel clasificado, slaMinutos según RN-02, estado: "REGISTRADO" y fechaRegistro (ISO 8601).
     - Publicar el evento paciente_registrado en el topic Kafka triaje.eventos
 
-
-
 Recomendaciones:
 - Respetar las buenas practicas de arquitectura hexagonal usando codigo limpio
 - manejar muy bien la separacion entre el kafka y los servicios relacionados al controlador que se 
 tenga una buena comunicación y muy entendible
 - Modificar el README.md del microservicio msv_triage con los nuevos cambios que es el unio que deberia modificarse
 en este caso.
-

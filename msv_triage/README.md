@@ -14,6 +14,7 @@ Microservicio de **Triage** del sistema VidaCruz. Registra pacientes, los clasif
 | Consulta de paciente      | Devuelve datos completos, estado actual, flag de escalado y tiempo en estado actual  |
 | Auditoría clínica (RN-04) | Registra cada cambio de estado con timestamp, estados y tipo de evento               |
 | Publicación de eventos    | Publica eventos en el topic Kafka `triaje.eventos`                                   |
+| Alertas médicas           | Publica alertas resilientes de escalamiento en Kafka                                 |
 | Reporte de operación      | Agrupa registros por hora y calcula esperas promedio y p95 desde PostgreSQL           |
 
 ---
@@ -259,6 +260,54 @@ La auditoría no tiene endpoint de eliminación.
 | `triaje.eventos` | `paciente_registrado`  | Al completar el POST de registro         |
 | `triaje.eventos` | `paciente_en_consulta` | Al hacer PATCH con estado EN_CONSULTA    |
 | `triaje.eventos` | `paciente_alta`        | Al hacer PATCH con estado ALTA           |
+| `triaje.eventos` | `paciente_escalado`    | Cuando el scheduler detecta SLA vencido  |
+
+---
+
+## Alertas de escalamiento médico
+
+El canal elegido es Kafka, porque ya integra los microservicios de forma
+asíncrona y permite que equipos médicos u otros sistemas consuman alertas sin
+acoplarse al microservicio de triaje.
+
+Cuando vence el SLA y el paciente es escalado, se publica una alerta en:
+
+- `triaje.alertas`: canal principal para el equipo médico.
+- `triaje.alertas.dlq`: destino de respaldo si la entrega principal falla después
+  de los reintentos.
+
+Formato principal de la alerta:
+
+```json
+{
+  "tipo": "paciente_escalado",
+  "pacienteId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "nivelTriage": "URGENTE",
+  "slaMinutos": 10,
+  "estado": "REGISTRADO",
+  "fechaRegistro": "2026-12-31T10:15:00Z",
+  "generadoEn": "2026-12-31T10:25:00Z",
+  "accionRequerida": "Atender al paciente escalado"
+}
+```
+
+Supuestos:
+
+- Existe un consumidor autorizado del canal `triaje.alertas`.
+- La clave Kafka es el `pacienteId`, por lo que las alertas del mismo paciente
+  conservan orden dentro de una partición.
+- Kafka confirma con `acks=all`; el productor usa reintentos configurados.
+- La publicación aplica tres reintentos reactivos con espera exponencial antes
+  de enviar a DLQ.
+- Si falla tanto el canal principal como la DLQ, el escalamiento ya persistido
+  permanece registrado y queda trazado en los logs; no se revierte.
+- El flujo conserva la idempotencia RN-03: un paciente solo genera una alerta por
+  escalamiento.
+
+ADR corto: se eligió Kafka en lugar de un email o webhook directo porque permite
+resiliencia, desacoplamiento y adaptación futura a Slack, WhatsApp, push,
+correo o un sistema hospitalario. El formato es JSON estable y contiene el
+contexto mínimo necesario para que el equipo actúe.
 
 ---
 
@@ -324,6 +373,8 @@ Todas las propiedades están en `src/main/resources/application.yml`.
 | `spring.flyway.url`                  | `jdbc:postgresql://localhost:5432/db_triage` | URL JDBC para Flyway            |
 | `spring.kafka.bootstrap-servers`     | `localhost:9092`                             | Broker Kafka                    |
 | `app.kafka.topics.triage-eventos`    | `triaje.eventos`                             | Topic de eventos de pacientes   |
+| `app.kafka.topics.alertas`           | `triaje.alertas`                             | Alertas al equipo médico        |
+| `app.kafka.topics.alertas-dlq`       | `triaje.alertas.dlq`                         | DLQ de alertas no entregadas    |
 
 ---
 

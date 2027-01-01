@@ -3,12 +3,8 @@
 Rol del agente:
 Desarrollador web experto con aproximadamente 6 años de experiencia
 
-
-
 Estructura:
 - En base al microservicio msv_triage modificar las clases existentes de ser necesario respetando las buenas practicas ya implementadas o crear nuevas clases y funcionalidades.
-
-
 
 Objetivo:
 Reporte de operación GET /triage/reportes/operacion?desde=...&hasta=... (rango de fechas ISO 8601)
@@ -16,8 +12,6 @@ Reporte de operación GET /triage/reportes/operacion?desde=...&hasta=... (rango 
       triaje, tiempo promedio de espera (registro → primera entrada a consulta, en minutos) y percentil 95 (p95) de ese tiempo.
     - La implementación debe usar SQL avanzado (window functions con OVER , RANK 
       / ROW_NUMBER , agregados con filtros, subconsultas correlacionadas o equivalente) — no está permitido iterar en memoria sobre todos los registros para calcular agregados.
-
-
 
 Recomendaciones:
 - Respetar las buenas practicas de arquitectura hexagonal usando codigo limpio

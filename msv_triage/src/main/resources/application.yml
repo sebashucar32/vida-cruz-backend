@@ -49,6 +49,8 @@ app:
     topics:
       triage-events: triage.events          # Eventos internos del sistema
       triage-eventos: triaje.eventos        # Topic principal de eventos de pacientes
+      alertas: triaje.alertas               # Alertas de escalamiento al equipo médico
+      alertas-dlq: triaje.alertas.dlq       # Alertas fallidas después de reintentos
       asistente-commands: asistente.commands # Comandos hacia msv-asistente-clinico
 
   # ---------------------------------------------------------------
