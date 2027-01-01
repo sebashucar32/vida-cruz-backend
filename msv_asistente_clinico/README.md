@@ -21,14 +21,16 @@ Microservicio de **Asistente Clínico** del sistema VidaCruz. Recibe los eventos
 | Tecnología | Versión | Rol |
 |---|---|---|
 | Java | 17 | Lenguaje base |
-| Spring Boot | 3.2.5 | Framework principal |
-| Spring WebFlux | 3.2.5 | API REST reactiva (non-blocking) |
+| Spring Boot | 3.5.15 | Framework principal |
+| Spring WebFlux | 6.2 | API REST reactiva (non-blocking) |
 | Reactor Kafka | latest | Productor/consumidor Kafka reactivo |
-| Spring Data R2DBC | 3.2.5 | Persistencia reactiva en PostgreSQL |
+| Spring Data R2DBC | 3.5 | Persistencia reactiva en PostgreSQL |
 | PostgreSQL | 15+ | Base de datos relacional |
 | Flyway | incluido en Boot | Migraciones de base de datos |
 | Lombok | incluido en Boot | Reducción de boilerplate |
-| Spring Data Redis Reactive | 3.2.5 | Persistencia reactiva de la vista de urgencias |
+| Spring Data Redis Reactive | 3.5 | Persistencia reactiva de la vista de urgencias |
+| Spring AI | 1.1.8 | Chat y embeddings de Gemini, vector store |
+| Resilience4j | 2.3.0 | Circuit breaker del proveedor de IA |
 | Maven | 3.9+ | Gestión de dependencias y build |
 
 ---
@@ -83,12 +85,15 @@ Todas las propiedades están en `src/main/resources/application.yml`.
 
 ## Consulta clínica con RAG
 
-`POST /asistente/consulta` recupera secciones del corpus local
-`src/main/resources/corpus/protocolos-clinicos.json`. La búsqueda normaliza
-acentos y compara los términos de la pregunta con el contenido y las palabras
-clave de cada sección. La respuesta se construye únicamente con pasajes
-recuperados y cada uno cita su protocolo y sección; no se agrega contenido
-clínico generado fuera del corpus.
+`POST /asistente/consulta` responde preguntas en lenguaje natural sobre los protocolos de
+`src/main/resources/corpus/protocolos-clinicos.json`.
+
+```
+pregunta ─► embeddings (Gemini) ─► vector store en memoria ─► ¿secciones relevantes?
+                                                                │no: "No existe un protocolo..."
+                                                                ▼sí
+                               respuesta ◄─ validación RN-05 ◄─ LLM (Gemini)
+```
 
 ```bash
 curl -X POST http://localhost:8082/asistente/consulta \
@@ -96,32 +101,57 @@ curl -X POST http://localhost:8082/asistente/consulta \
   -d "{\"pregunta\":\"¿Cuáles son las medidas iniciales ante una crisis hipertensiva?\"}"
 ```
 
-Respuesta de ejemplo:
-
 ```json
 {
-  "respuesta": "Reconfirmar la presión tras 5 minutos de reposo. No reducir la presión más de un 25% en la primera hora. Vigilar signos de encefalopatía.",
+  "respuesta": "Reconfirmar la presión tras 5 minutos de reposo. No reducirla más de un 25% en la primera hora...",
   "fuentes": [
     { "protocolo": "PROTO-001", "seccion": "Medidas iniciales" }
   ]
 }
 ```
 
-Si no hay coincidencias suficientes en el corpus, devuelve exclusivamente el
-aviso y una lista de fuentes vacía:
+### Anti-alucinación (RN-05)
+
+La respuesta del LLM no se devuelve sin comprobarla:
+
+| Situación | Resultado |
+|---|---|
+| Ninguna sección supera la similitud mínima | Aviso de "no existe protocolo", sin llamar al LLM |
+| El LLM indica que los protocolos no tratan la condición | Aviso de "no existe protocolo" |
+| No cita fuentes, o cita alguna que no se le entregó | Se descarta: aviso de "no existe protocolo" |
+| Menciona una cifra que no está en las secciones citadas | Se sustituye por el texto literal del protocolo |
+
+Límite conocido: la comprobación de cifras detecta números escritos con dígitos, no con palabras.
+
+### Modo degradado
+
+Las llamadas a Gemini tienen timeout y un circuit breaker de Resilience4j. Si fallan, se agota la
+cuota o falta la API key, la respuesta es `503` con la cabecera `Retry-After`:
 
 ```json
-{
-  "respuesta": "No existe un protocolo disponible para la pregunta.",
-  "fuentes": []
-}
+{ "status": 503, "error": "El asistente clínico no está disponible en este momento. Intente de nuevo en unos minutos." }
 ```
 
-La pregunta es obligatoria y admite hasta 1000 caracteres. El corpus contiene
-los protocolos PROTO-001 (crisis hipertensiva), PROTO-002 (sepsis) y PROTO-003
-(deshidratación pediátrica). Esta implementación es RAG extractivo: prioriza
-la trazabilidad de cada respuesta y la regla RN-05 sin depender de un proveedor
-externo de modelos.
+`/asistente/estado-urgencias` y `msv-triage` no dependen de Gemini y siguen funcionando.
+
+### Configuración
+
+| Variable / propiedad | Por defecto | Descripción |
+|---|---|---|
+| `GEMINI_API_KEY` | — | API key de [Google AI Studio](https://aistudio.google.com). Solo por variable de entorno |
+| `GEMINI_CHAT_MODEL` | `gemini-3.5-flash-lite` | Modelo de chat |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Modelo de embeddings |
+| `RAG_SIMILITUD_MINIMA` | `0.55` | Subirla si recupera secciones ajenas; bajarla si omite relevantes |
+| `app.llm.timeout` | `20s` | Tiempo máximo por llamada |
+| `app.llm.circuit-breaker.*` | ver `application.yml` | Ventana, porcentaje de fallos y espera |
+
+### Métricas
+
+En `/actuator/metrics`: `asistente.llm.latencia` (por operación y resultado) y
+`resilience4j.circuitbreaker.*` (estado del circuito).
+
+Decisiones: [ADR-001](../docs/adr/ADR-001-rag-con-gemini-y-spring-ai.md) (proveedor y modo degradado)
+y [ADR-002](../docs/adr/ADR-002-vector-store-en-memoria.md) (vector store).
 
 ## Estado de urgencias en tiempo real
 

@@ -44,11 +44,26 @@ No es necesario incluir Maven Wrapper (`mvnw` y `.mvn`) porque Maven ya viene in
 | Servicio | Imagen | Puerto host | Descripción |
 |---|---|---|---|
 | `postgres` | postgres:16-alpine | 5432 | Base de datos compartida (`db_triage` y `db_asistente`) |
+| `redis` | redis:7-alpine | 6379 | Vista de urgencias del asistente clínico |
 | `zookeeper` | confluentinc/cp-zookeeper:7.6.1 | — | Coordinador requerido por Kafka |
 | `kafka` | confluentinc/cp-kafka:7.6.1 | 9092 | Broker de mensajería |
 | `kafka-ui` | provectuslabs/kafka-ui:latest | 8090 | Consola web para inspeccionar topics |
 | `msv-triage` | vidacruz/msv-triage:1.0.0 | 8081 | Microservicio de triage |
 | `msv-asistente-clinico` | vidacruz/msv-asistente-clinico:1.0.0 | 8082 | Microservicio asistente clínico |
+
+---
+
+## Configurar la API key de Gemini
+
+El asistente clínico usa Gemini (plan gratuito, sin tarjeta). Crear una key en
+[Google AI Studio](https://aistudio.google.com), copiar `.env.example` como `.env` y completarla:
+
+```bash
+GEMINI_API_KEY=tu-key
+```
+
+`.env` está en `.gitignore`: la key no debe subirse al repositorio. Sin key la plataforma arranca
+igual, pero `/asistente/consulta` responde 503.
 
 ---
 
@@ -174,8 +189,9 @@ Docker reutilizará las capas de construcción que no hayan cambiado y generará
 
 | Topic | Productor | Consumidor |
 |---|---|---|
-| `triage.events` | msv-triage | msv-asistente-clinico |
-| `asistente.commands` | msv-asistente-clinico | msv-triage |
+| `triaje.eventos` | msv-triage | msv-asistente-clinico |
+| `triaje.alertas` | msv-triage | Equipo médico (consumidor externo) |
+| `triaje.alertas.dlq` | msv-triage | Respaldo de alertas no entregadas |
 
 Los topics se crean automáticamente gracias a la configuración:
 
@@ -195,6 +211,18 @@ Puede ocurrir durante la inicialización de PostgreSQL y Kafka. Esperar a que lo
 
 ```bash
 docker compose logs -f
+```
+
+**`container vidacruz-kafka is unhealthy`**
+
+Revisar la causa con `docker logs vidacruz-kafka --tail 50`. Si aparece `InconsistentClusterIdException`,
+los datos de Kafka y ZooKeeper quedaron desincronizados. Se resuelve recreando solo esos volúmenes
+(borra los mensajes de Kafka; PostgreSQL y Redis se conservan):
+
+```bash
+docker compose down
+docker volume rm pruebaceiba_kafka_data pruebaceiba_zookeeper_data
+docker compose up --build
 ```
 
 **Error de compilación Maven durante la construcción de imágenes**
@@ -227,7 +255,7 @@ docker compose build
 
 **Puerto ya en uso**
 
-Si algún puerto (5432, 9092, 8081, 8082 o 8090) está ocupado en el host, cambiar el mapeo en `docker-compose.yml`.
+Si algún puerto (5432, 6379, 9092, 8081, 8082 o 8090) está ocupado en el host, cambiar el mapeo en `docker-compose.yml`.
 
 Ejemplo:
 
@@ -241,5 +269,5 @@ El puerto de la izquierda corresponde al host y el de la derecha al contenedor.
 **Reiniciar solo la infraestructura sin reconstruir imágenes**
 
 ```bash
-docker compose up -d postgres zookeeper kafka kafka-ui
+docker compose up -d postgres redis zookeeper kafka kafka-ui
 ```

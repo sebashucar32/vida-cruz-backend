@@ -43,16 +43,11 @@ public class PacientePersistenceAdapter implements PacienteRepositoryPort {
     }
 
     @Override
-    public Mono<Paciente> actualizarEstado(UUID id, String nuevoEstado, Instant fechaUltimoEstado) {
-        return repository.findById(id)
-                .switchIfEmpty(Mono.error(new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Paciente no encontrado: " + id)))
-                .flatMap(entity -> {
-                    entity.setEstado(nuevoEstado);
-                    entity.setFechaUltimoEstado(fechaUltimoEstado);
-                    return repository.save(entity);
-                })
-                .map(this::toDomain);
+    public Mono<Paciente> actualizarEstado(UUID id, String estadoEsperado, String nuevoEstado,
+                                           Instant fechaUltimoEstado) {
+        return repository.cambiarEstado(id, estadoEsperado, nuevoEstado, fechaUltimoEstado)
+                .filter(filas -> filas > 0)
+                .flatMap(filas -> buscarPorId(id));
     }
 
     @Override
@@ -62,8 +57,8 @@ public class PacientePersistenceAdapter implements PacienteRepositoryPort {
     }
 
     @Override
-    public Mono<Void> marcarComoEscalado(UUID id) {
-        return repository.updateEscaladoById(id).then();
+    public Mono<Boolean> marcarComoEscalado(UUID id) {
+        return repository.escalarSiCorresponde(id).map(filas -> filas > 0);
     }
 
     // ----------------------------------------------------------------

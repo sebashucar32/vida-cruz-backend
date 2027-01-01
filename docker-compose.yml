@@ -1,6 +1,6 @@
 # =================================================================
 # VidaCruz - Plataforma Clínica
-# Servicios: PostgreSQL, Kafka (+ Zookeeper), msv-triage, msv-asistente-clinico
+# Servicios: PostgreSQL, Redis, Kafka (+ Zookeeper), msv-triage, msv-asistente-clinico
 # =================================================================
 
 networks:
@@ -9,7 +9,9 @@ networks:
 
 volumes:
   postgres_data:
+  redis_data:
   zookeeper_data:
+  zookeeper_log:
   kafka_data:
 
 services:
@@ -40,6 +42,28 @@ services:
       retries: 5
 
   # ---------------------------------------------------------------
+  # Redis - Vista de urgencias de msv-asistente-clinico
+  # Con persistencia (AOF): los offsets de Kafka ya confirmados no se
+  # releen, así que perder los datos de Redis dejaría la vista incompleta.
+  # ---------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: vidacruz-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - vidacruz-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ---------------------------------------------------------------
   # Zookeeper (requerido por Kafka)
   # ---------------------------------------------------------------
   zookeeper:
@@ -51,6 +75,9 @@ services:
       ZOOKEEPER_TICK_TIME: 2000
     volumes:
       - zookeeper_data:/var/lib/zookeeper/data
+      # Sin este volumen, al recrear el contenedor ZooKeeper pierde el ID del clúster
+      # y Kafka no arranca (InconsistentClusterIdException).
+      - zookeeper_log:/var/lib/zookeeper/log
     networks:
       - vidacruz-net
     healthcheck:
@@ -87,9 +114,9 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
       interval: 15s
-      timeout: 10s
+      timeout: 20s
       retries: 10
-      start_period: 30s
+      start_period: 60s
 
   # ---------------------------------------------------------------
   # Kafka UI - Consola visual para monitorear topics y mensajes
@@ -159,6 +186,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       kafka:
         condition: service_healthy
     environment:
@@ -168,6 +197,11 @@ services:
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres:5432/db_asistente
       SPRING_FLYWAY_USER: postgres
       SPRING_FLYWAY_PASSWORD: postgres
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # La key se lee del archivo .env (ver .env.example). Sin ella, /asistente/consulta responde 503.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-sin-configurar}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     ports:
       - "8082:8082"

@@ -6,6 +6,7 @@ import com.vidacruz.triage.domain.model.TransicionEstadoInvalidaException;
 import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
+import com.vidacruz.triage.domain.port.out.TransaccionPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +26,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ActualizarEstadoUseCaseTest {
 
+    /** Transacción transparente: ejecuta la operación tal cual. */
+    private static final TransaccionPort SIN_TRANSACCION = new TransaccionPort() {
+        @Override
+        public <T> Mono<T> ejecutar(Mono<T> operacion) {
+            return operacion;
+        }
+    };
+
     @Mock
     private PacienteRepositoryPort pacientes;
 
@@ -38,7 +47,7 @@ class ActualizarEstadoUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new ActualizarEstadoUseCase(pacientes, auditoria, eventos);
+        useCase = new ActualizarEstadoUseCase(pacientes, auditoria, eventos, SIN_TRANSACCION);
     }
 
     @Test
@@ -46,7 +55,7 @@ class ActualizarEstadoUseCaseTest {
         UUID id = UUID.randomUUID();
         Paciente paciente = paciente(id, "REGISTRADO");
         when(pacientes.buscarPorId(id)).thenReturn(Mono.just(paciente));
-        when(pacientes.actualizarEstado(eq(id), eq("EN_CONSULTA"), any(Instant.class)))
+        when(pacientes.actualizarEstado(eq(id), eq("REGISTRADO"), eq("EN_CONSULTA"), any(Instant.class)))
                 .thenAnswer(invocation -> {
                     Paciente actualizado = paciente(id, "EN_CONSULTA");
                     return Mono.just(actualizado);
@@ -72,6 +81,36 @@ class ActualizarEstadoUseCaseTest {
         StepVerifier.create(useCase.actualizarEstado(id, "EN_CONSULTA"))
                 .expectError(TransicionEstadoInvalidaException.class)
                 .verify();
+    }
+
+    @Test
+    void permiteElAltaDirectaYElAltaDesdeConsulta() {
+        for (String origen : new String[]{"REGISTRADO", "EN_CONSULTA"}) {
+            UUID id = UUID.randomUUID();
+            when(pacientes.buscarPorId(id)).thenReturn(Mono.just(paciente(id, origen)));
+            when(pacientes.actualizarEstado(eq(id), eq(origen), eq("ALTA"), any(Instant.class)))
+                    .thenReturn(Mono.just(paciente(id, "ALTA")));
+            when(auditoria.registrar(any())).thenReturn(Mono.empty());
+            when(eventos.publicarPacienteAlta(any(Paciente.class))).thenReturn(Mono.empty());
+
+            StepVerifier.create(useCase.actualizarEstado(id, "ALTA")).expectNextCount(1).verifyComplete();
+        }
+    }
+
+    @Test
+    void rechazaElCambioSiOtraPeticionSeAdelanto() {
+        UUID id = UUID.randomUUID();
+        when(pacientes.buscarPorId(id))
+                .thenReturn(Mono.just(paciente(id, "REGISTRADO")))
+                .thenReturn(Mono.just(paciente(id, "ALTA")));
+        when(pacientes.actualizarEstado(eq(id), eq("REGISTRADO"), eq("EN_CONSULTA"), any(Instant.class)))
+                .thenReturn(Mono.empty());
+
+        StepVerifier.create(useCase.actualizarEstado(id, "EN_CONSULTA"))
+                .expectError(TransicionEstadoInvalidaException.class)
+                .verify();
+
+        org.mockito.Mockito.verifyNoInteractions(auditoria, eventos);
     }
 
     private Paciente paciente(UUID id, String estado) {

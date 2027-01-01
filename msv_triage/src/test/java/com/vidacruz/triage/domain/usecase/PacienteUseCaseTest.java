@@ -4,6 +4,13 @@ import com.vidacruz.triage.domain.model.NivelTriage;
 import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
+import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
+import com.vidacruz.triage.domain.port.out.TransaccionPort;
+import com.vidacruz.triage.domain.model.AuditEntry;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,8 +33,19 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class PacienteUseCaseTest {
 
+    /** Transacción transparente: ejecuta la operación tal cual. */
+    private static final TransaccionPort SIN_TRANSACCION = new TransaccionPort() {
+        @Override
+        public <T> Mono<T> ejecutar(Mono<T> operacion) {
+            return operacion;
+        }
+    };
+
     @Mock
     private PacienteRepositoryPort repositoryPort;
+
+    @Mock
+    private AuditoriaRepositoryPort auditoriaPort;
 
     @Mock
     private PacienteEventoPort eventoPort;
@@ -36,7 +54,7 @@ class PacienteUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        useCase = new PacienteUseCase(repositoryPort, eventoPort);
+        useCase = new PacienteUseCase(repositoryPort, auditoriaPort, eventoPort, SIN_TRANSACCION);
     }
 
     // ----------------------------------------------------------------
@@ -147,7 +165,7 @@ class PacienteUseCaseTest {
     @DisplayName("Queja administrativa → NO_URGENTE_2 (nivel 5)")
     void clasificaNoUrgente2PorQuejaAdministrativa() {
         Paciente p = new Paciente("Test", 30, 80, 110, 70, 95, 37.0, 3, 14,
-                                  "certificado medico");
+                                  "vacunacion");
         stubGuardarYPublicar(p);
 
         StepVerifier.create(useCase.registrar(p))
@@ -188,12 +206,62 @@ class PacienteUseCaseTest {
     @DisplayName("SLA de NO_URGENTE_2 es 120 minutos")
     void slaDeNoUrgente2Es120Minutos() {
         Paciente p = new Paciente("Test", 30, 80, 110, 70, 95, 37.0, 3, 14,
-                                  "renovacion de receta");
+                                  "seguimiento");
         stubGuardarYPublicar(p);
 
         StepVerifier.create(useCase.registrar(p))
             .assertNext(r -> assertThat(r.getNivelTriage().getSlaMinutos()).isEqualTo(120))
             .verifyComplete();
+    }
+
+    @ParameterizedTest(name = "{0} → {9}")
+    @DisplayName("Pacientes de ejemplo E1-E6 del enunciado")
+    @CsvSource({
+        "E1, 130, 180, 110, 97, 36.8, 8, 15, Dolor torácico,           CRITICO",
+        "E2,  95, 150,  95, 91, 37.0, 4, 15, Dificultad para respirar, URGENTE",
+        "E3,  88, 130,  85, 98, 38.2, 6, 15, Fiebre,                   URGENTE_2",
+        "E4,  72, 120,  80, 99, 36.5, 2, 15, Herida por cortar,        NO_URGENTE",
+        "E5,  70, 115,  75, 99, 36.4, 0, 15, Renovación de recetario,  NO_URGENTE_2",
+        "E6,  35,  80,  50, 85, 35.9, 0,  6, Inconsciente,             CRITICO"
+    })
+    void clasificaLosPacientesDelEnunciado(String caso, int fc, int sistolica, int diastolica, int spo2,
+                                           double temperatura, int dolor, int gcs, String queja,
+                                           NivelTriage esperado) {
+        Paciente p = new Paciente("Test", 30, fc, sistolica, diastolica, spo2, temperatura, dolor, gcs, queja);
+        stubGuardarYPublicar(p);
+
+        StepVerifier.create(useCase.registrar(p))
+            .assertNext(r -> assertThat(r.getNivelTriage()).isEqualTo(esperado))
+            .verifyComplete();
+    }
+
+    @ParameterizedTest
+    @DisplayName("Todas las quejas administrativas → NO_URGENTE_2, sin importar tildes ni mayúsculas")
+    @ValueSource(strings = {"documentos", "Recolección de resultados", "RENOVACIÓN DE RECETARIO",
+                            "vacunacion", "  seguimiento "})
+    void reconoceLasQuejasAdministrativas(String queja) {
+        Paciente p = new Paciente("Test", 30, 70, 115, 75, 99, 36.4, 0, 15, queja);
+        stubGuardarYPublicar(p);
+
+        StepVerifier.create(useCase.registrar(p))
+            .assertNext(r -> assertThat(r.getNivelTriage()).isEqualTo(NivelTriage.NO_URGENTE_2))
+            .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("RN-04: el registro queda auditado, sin estado anterior")
+    void auditaElRegistro() {
+        Paciente p = pacienteBase();
+        stubGuardarYPublicar(p);
+
+        StepVerifier.create(useCase.registrar(p)).expectNextCount(1).verifyComplete();
+
+        ArgumentCaptor<AuditEntry> entrada = ArgumentCaptor.forClass(AuditEntry.class);
+        verify(auditoriaPort).registrar(entrada.capture());
+        assertThat(entrada.getValue().getPacienteId()).isEqualTo(p.getId());
+        assertThat(entrada.getValue().getEstadoAnterior()).isNull();
+        assertThat(entrada.getValue().getEstadoNuevo()).isEqualTo("REGISTRADO");
+        assertThat(entrada.getValue().getTipoEvento()).isEqualTo("paciente_registrado");
     }
 
     // ----------------------------------------------------------------
@@ -206,6 +274,7 @@ class PacienteUseCaseTest {
 
     private void stubGuardarYPublicar(Paciente p) {
         when(repositoryPort.guardar(any())).thenReturn(Mono.just(p));
+        when(auditoriaPort.registrar(any())).thenReturn(Mono.empty());
         when(eventoPort.publicarPacienteRegistrado(any())).thenReturn(Mono.empty());
     }
 }

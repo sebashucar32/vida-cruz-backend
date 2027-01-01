@@ -215,6 +215,9 @@ Se evalúa en orden de gravedad; el primer nivel que se cumpla determina la clas
 | 4     | NO_URGENTE   | No cumple ninguna condición anterior                                  |
 | 5     | NO_URGENTE_2 | Clasifica como nivel 4 y queja pertenece a lista administrativa       |
 
+Quejas administrativas: `documentos`, `recolección de resultados`, `renovación de recetario`,
+`vacunación` y `seguimiento`. Se comparan sin distinguir mayúsculas ni tildes.
+
 ### RN-02: SLA por nivel
 
 | Nivel        | SLA (minutos) |
@@ -225,13 +228,21 @@ Se evalúa en orden de gravedad; el primer nivel que se cumpla determina la clas
 | NO_URGENTE   | 60            |
 | NO_URGENTE_2 | 120           |
 
+### RN-03: Idempotencia del escalamiento
+
+El flag se marca con un `UPDATE` condicional (`estado = 'REGISTRADO' AND escalado = false`).
+Si no afecta filas, no se audita ni se publica nada, aunque haya varias rondas o réplicas a la vez.
+
 ### RN-04: Auditoría clínica
 
-Cada cambio de estado genera un registro en la tabla `auditoria_eventos` con:
+El registro, cada cambio de estado y el escalamiento generan un registro en la tabla `auditoria_eventos` con:
 - `timestamp` del momento del cambio
 - `paciente_id`
-- `estado_anterior` y `estado_nuevo`
-- `tipo_evento` (`paciente_en_consulta` o `paciente_alta`)
+- `estado_anterior` (nulo en el registro) y `estado_nuevo`
+- `tipo_evento` (`paciente_registrado`, `paciente_en_consulta`, `paciente_escalado` o `paciente_alta`)
+
+El cambio del paciente y su auditoría se guardan en la misma transacción; los eventos Kafka se
+publican después de confirmarla.
 
 La auditoría no tiene endpoint de eliminación.
 
@@ -358,6 +369,8 @@ agregados filtrados por nivel y `PERCENTILE_CONT` para el percentil 95.
 |--------------------------------------------------|---------------------------------------------------------|
 | `V1__create_pacientes.sql`                       | Tabla `pacientes`                                       |
 | `V2__create_auditoria_and_estado_timestamp.sql`  | Columna `fecha_ultimo_estado` + tabla `auditoria_eventos` |
+| `V3__add_escalado_to_pacientes.sql`              | Columna `escalado`                                      |
+| `V4__auditoria_estado_anterior_nullable.sql`     | `estado_anterior` admite nulo (auditoría del registro)  |
 
 ---
 

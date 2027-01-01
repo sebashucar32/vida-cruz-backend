@@ -1,13 +1,18 @@
 package com.vidacruz.triage.domain.usecase;
 
+import com.vidacruz.triage.domain.model.AuditEntry;
 import com.vidacruz.triage.domain.model.NivelTriage;
 import com.vidacruz.triage.domain.model.Paciente;
 import com.vidacruz.triage.domain.port.in.RegistrarPacientePort;
+import com.vidacruz.triage.domain.port.out.AuditoriaRepositoryPort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
+import com.vidacruz.triage.domain.port.out.TransaccionPort;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
+import java.text.Normalizer;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -15,29 +20,36 @@ import java.util.Set;
  *
  * Pasos:
  *  1. Clasifica al paciente según RN-01.
- *  2. Persiste el registro.
+ *  2. Persiste el registro y su auditoría en una misma transacción (RN-04).
  *  3. Publica el evento Kafka "paciente_registrado".
  *
  * Toda la lógica de negocio vive aquí; no depende de HTTP ni Kafka directamente.
  */
 @Service
 public class PacienteUseCase implements RegistrarPacientePort {
-    // Quejas administrativas que elevan NO_URGENTE a NO_URGENTE_2 (RN-01 nivel 5)
+    // Quejas administrativas que llevan de NO_URGENTE a NO_URGENTE_2 (RN-01 nivel 5).
+    // Van sin tildes y en minúsculas: se comparan contra la queja normalizada.
     private static final Set<String> QUEJAS_ADMINISTRATIVAS = Set.of(
-        "certificado medico",
-        "renovacion de receta",
-        "solicitud de incapacidad",
-        "tramite administrativo",
-        "autorizacion de medicamento"
+        "documentos",
+        "recoleccion de resultados",
+        "renovacion de recetario",
+        "vacunacion",
+        "seguimiento"
     );
 
     private final PacienteRepositoryPort repositoryPort;
+    private final AuditoriaRepositoryPort auditoriaPort;
     private final PacienteEventoPort eventoPort;
+    private final TransaccionPort transaccionPort;
 
     public PacienteUseCase(PacienteRepositoryPort repositoryPort,
-                           PacienteEventoPort eventoPort) {
+                           AuditoriaRepositoryPort auditoriaPort,
+                           PacienteEventoPort eventoPort,
+                           TransaccionPort transaccionPort) {
         this.repositoryPort = repositoryPort;
+        this.auditoriaPort = auditoriaPort;
         this.eventoPort = eventoPort;
+        this.transaccionPort = transaccionPort;
     }
 
     @Override
@@ -45,9 +57,16 @@ public class PacienteUseCase implements RegistrarPacientePort {
         NivelTriage nivel = clasificar(paciente);
         paciente.setNivelTriage(nivel);
 
-        return repositoryPort.guardar(paciente)
+        // Es un alta en el sistema: no existe estado anterior
+        AuditEntry auditEntry = new AuditEntry(
+            paciente.getId(), null, paciente.getEstado(), "paciente_registrado");
+
+        Mono<Paciente> guardarConAuditoria = repositoryPort.guardar(paciente)
+            .flatMap(guardado -> auditoriaPort.registrar(auditEntry).thenReturn(guardado));
+
+        return transaccionPort.ejecutar(guardarConAuditoria)
             .flatMap(guardado -> eventoPort.publicarPacienteRegistrado(guardado)
-            .thenReturn(guardado));
+                .thenReturn(guardado));
     }
 
     // ----------------------------------------------------------------
@@ -94,6 +113,15 @@ public class PacienteUseCase implements RegistrarPacientePort {
      */
     private boolean esNoUrgente2(Paciente p) {
         if (p.getQuejaPrincipal() == null) return false;
-        return QUEJAS_ADMINISTRATIVAS.contains(p.getQuejaPrincipal().trim().toLowerCase());
+        return QUEJAS_ADMINISTRATIVAS.contains(normalizar(p.getQuejaPrincipal()));
+    }
+
+    /** Quita tildes, mayúsculas y espacios sobrantes: "Renovación de recetario" → "renovacion de recetario". */
+    private String normalizar(String texto) {
+        return Normalizer.normalize(texto, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+", "")
+            .toLowerCase(Locale.ROOT)
+            .trim()
+            .replaceAll("\\s+", " ");
     }
 }

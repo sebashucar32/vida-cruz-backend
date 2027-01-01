@@ -1,0 +1,9 @@
+# Secretos
+.env
+
+# Build
+target/
+
+# IDE
+*.iml
+.idea/

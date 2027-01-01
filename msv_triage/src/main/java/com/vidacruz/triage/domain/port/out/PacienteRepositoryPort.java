@@ -18,7 +18,12 @@ public interface PacienteRepositoryPort {
 
     Mono<Paciente> buscarPorId(UUID id);
 
-    Mono<Paciente> actualizarEstado(UUID id, String nuevoEstado, Instant fechaUltimoEstado);
+    /**
+     * Cambia el estado solo si el paciente sigue en {@code estadoEsperado}.
+     *
+     * @return el paciente actualizado, o vacío si otra operación ya cambió su estado
+     */
+    Mono<Paciente> actualizarEstado(UUID id, String estadoEsperado, String nuevoEstado, Instant fechaUltimoEstado);
 
     /**
      * Devuelve todos los pacientes en estado REGISTRADO cuya fechaRegistro
@@ -30,8 +35,10 @@ public interface PacienteRepositoryPort {
     Flux<Paciente> buscarRegistradosSinEscalarAntesde(Instant limite);
 
     /**
-     * Marca el flag {@code escalado = true} para el paciente indicado.
-     * Operación atómica: solo actualiza la columna escalado.
+     * Marca el flag {@code escalado = true} solo si el paciente sigue REGISTRADO
+     * y no había sido escalado (RN-03).
+     *
+     * @return true si esta llamada lo escaló; false si no correspondía
      */
-    Mono<Void> marcarComoEscalado(UUID id);
+    Mono<Boolean> marcarComoEscalado(UUID id);
 }

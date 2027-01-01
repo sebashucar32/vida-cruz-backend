@@ -9,6 +9,7 @@ import com.vidacruz.triage.domain.model.AlertaEscalamiento;
 import com.vidacruz.triage.domain.port.out.AlertaEscalamientoPort;
 import com.vidacruz.triage.domain.port.out.PacienteEventoPort;
 import com.vidacruz.triage.domain.port.out.PacienteRepositoryPort;
+import com.vidacruz.triage.domain.port.out.TransaccionPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,12 +24,13 @@ import java.util.Map;
  *
  * Pasos por cada paciente candidato:
  *  1. Verificar idempotencia: si ya está escalado, ignorar (RN-03).
- *  2. Marcar como escalado en base de datos.
- *  3. Registrar auditoría con tipo_evento "paciente_escalado".
- *  4. Publicar evento "paciente_escalado" en Kafka.
+ *  2. Marcar como escalado con un UPDATE condicional (sigue REGISTRADO y sin escalar).
+ *  3. Registrar auditoría "paciente_escalado" en la misma transacción.
+ *  4. Publicar evento "paciente_escalado" y la alerta médica en Kafka.
  *
- * La consulta de candidatos ya filtra por estado=REGISTRADO y escalado=false,
- * pero la verificación en dominio añade una segunda capa de protección (RN-03).
+ * El UPDATE condicional es la garantía real de RN-03: si otra ronda u otra réplica
+ * ya lo escaló, o el paciente entró a consulta, no se afecta ninguna fila y los
+ * pasos 3 y 4 no se ejecutan.
  *
  * Los SLA son configurables por propiedad para permitir pruebas rápidas
  * sin esperar los minutos reales (ver application.yml, app.sla.*).
@@ -42,6 +44,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
     private final AuditoriaRepositoryPort auditoriaPort;
     private final PacienteEventoPort eventoPort;
     private final AlertaEscalamientoPort alertaEscalamientoPort;
+    private final TransaccionPort transaccionPort;
 
     // SLA configurables en segundos (permiten pruebas sin esperar minutos reales)
     private final Map<NivelTriage, Long> slaSegundos;
@@ -51,6 +54,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
             AuditoriaRepositoryPort auditoriaPort,
             PacienteEventoPort eventoPort,
             AlertaEscalamientoPort alertaEscalamientoPort,
+            TransaccionPort transaccionPort,
             @Value("${app.sla.critico-segundos:300}")    long slaCritico,
             @Value("${app.sla.urgente-segundos:600}")    long slaUrgente,
             @Value("${app.sla.urgente2-segundos:1800}")  long slaUrgente2,
@@ -61,6 +65,7 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
         this.auditoriaPort  = auditoriaPort;
         this.eventoPort     = eventoPort;
         this.alertaEscalamientoPort = alertaEscalamientoPort;
+        this.transaccionPort = transaccionPort;
         this.slaSegundos = Map.of(
             NivelTriage.CRITICO,      slaCritico,
             NivelTriage.URGENTE,      slaUrgente,
@@ -73,20 +78,18 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
     /**
      * Evalúa todos los pacientes en estado REGISTRADO cuyo SLA venció.
      *
-     * Para cada nivel de triage busca los pacientes registrados hace más
-     * de {@code slaSegundos[nivel]} segundos y aún sin escalar.
-     * Usa el tiempo más permisivo (NO_URGENTE_2) como límite de búsqueda inicial
-     * para traer todos los candidatos en una sola consulta y luego filtra por nivel.
+     * La consulta usa el SLA más corto como límite, para que entren los candidatos
+     * de todos los niveles, y luego se filtra cada paciente por el SLA de su nivel.
+     * Si falla el escalamiento de un paciente, la ronda continúa con los demás.
      */
     @Override
     public Mono<Void> evaluarSlaVencidos() {
-        // Límite más antiguo posible: el SLA máximo (NO_URGENTE_2)
-        long maxSlaSegundos = slaSegundos.values().stream().mapToLong(Long::longValue).max().orElse(7200);
-        Instant limiteMaximo = Instant.now().minusSeconds(maxSlaSegundos);
+        long slaMasCorto = slaSegundos.values().stream().mapToLong(Long::longValue).min().orElseThrow();
+        Instant limite = Instant.now().minusSeconds(slaMasCorto);
 
-        return repositoryPort.buscarRegistradosSinEscalarAntesde(limiteMaximo)
+        return repositoryPort.buscarRegistradosSinEscalarAntesde(limite)
             .filter(this::slaVencido)
-            .flatMap(this::escalarPaciente)
+            .flatMap(paciente -> escalarPaciente(paciente).onErrorResume(error -> Mono.empty()))
             .then();
     }
 
@@ -109,13 +112,8 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
 
     /**
      * Ejecuta el escalamiento de un paciente:
-     *  1. Guarda el flag en BD.
-     *  2. Registra auditoría.
-     *  3. Publica evento Kafka.
-     *
-     * RN-03: la query ya filtra escalado=false, pero si por alguna condición
-     * de carrera llegara un paciente con escalado=true, el flatMap simplemente
-     * no haría nada dañino porque el UPDATE de BD es idempotente.
+     *  1. Guarda el flag y la auditoría en una transacción.
+     *  2. Solo si el flag cambió realmente, publica el evento y la alerta (RN-03).
      */
     private Mono<Void> escalarPaciente(Paciente paciente) {
         // Protección defensiva RN-03: segunda capa en dominio
@@ -124,11 +122,6 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
             return Mono.empty();
         }
 
-        log.info("Escalando paciente {} [nivel={}, slaVencido]",
-                 paciente.getId(), paciente.getNivelTriage());
-
-        paciente.marcarEscalado();
-
         AuditEntry auditEntry = new AuditEntry(
             paciente.getId(),
             "REGISTRADO",
@@ -136,14 +129,27 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
             "paciente_escalado"
         );
 
-        return repositoryPort.marcarComoEscalado(paciente.getId())
-            .then(auditoriaPort.registrar(auditEntry))
-            .then(eventoPort.publicarPacienteEscalado(paciente)
+        Mono<Boolean> marcarConAuditoria = repositoryPort.marcarComoEscalado(paciente.getId())
+            .filter(Boolean::booleanValue)
+            .flatMap(marcado -> auditoriaPort.registrar(auditEntry).thenReturn(marcado));
+
+        return transaccionPort.ejecutar(marcarConAuditoria)
+            .flatMap(marcado -> {
+                paciente.marcarEscalado();
+                log.info("Paciente {} escalado [nivel={}]", paciente.getId(), paciente.getNivelTriage());
+                return notificarEscalamiento(paciente);
+            })
+            .doOnError(err -> log.error("Error escalando paciente {}: {}", paciente.getId(), err.getMessage()));
+    }
+
+    /** Publica el evento de dominio y la alerta; un fallo del primero no impide la segunda. */
+    private Mono<Void> notificarEscalamiento(Paciente paciente) {
+        return eventoPort.publicarPacienteEscalado(paciente)
                 .onErrorResume(error -> {
                     log.error("No se pudo publicar el evento principal de escalamiento del paciente {}: {}",
                             paciente.getId(), error.getMessage());
                     return Mono.empty();
-                }))
+                })
             .then(alertaEscalamientoPort.publicar(new AlertaEscalamiento(
                 paciente.getId(),
                 paciente.getNivelTriage().name(),
@@ -151,8 +157,6 @@ public class EscalarPacienteUseCase implements MonitoreoSlaPort {
                 paciente.getEstado(),
                 paciente.getFechaRegistro(),
                 Instant.now()
-            )))
-            .doOnSuccess(v -> log.info("Paciente {} escalado correctamente", paciente.getId()))
-            .doOnError(err -> log.error("Error escalando paciente {}: {}", paciente.getId(), err.getMessage()));
+            )));
     }
 }

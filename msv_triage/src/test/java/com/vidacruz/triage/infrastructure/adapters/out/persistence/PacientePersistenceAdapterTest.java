@@ -12,7 +12,6 @@ import reactor.test.StepVerifier;
 import java.time.Instant;
 import java.util.UUID;
 
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,18 +37,38 @@ class PacientePersistenceAdapterTest {
         UUID id = UUID.randomUUID();
         Instant fecha = Instant.now();
         PacienteEntity entity = entity(id);
+        entity.setEstado("EN_CONSULTA");
 
+        when(repository.cambiarEstado(id, "REGISTRADO", "EN_CONSULTA", fecha)).thenReturn(Mono.just(1));
         when(repository.findById(id)).thenReturn(Mono.just(entity));
-        when(repository.save(entity)).thenReturn(Mono.just(entity));
 
         PacientePersistenceAdapter adapter = new PacientePersistenceAdapter(repository);
 
-        StepVerifier.create(adapter.actualizarEstado(id, "EN_CONSULTA", fecha))
+        StepVerifier.create(adapter.actualizarEstado(id, "REGISTRADO", "EN_CONSULTA", fecha))
                 .assertNext(paciente -> org.assertj.core.api.Assertions
                         .assertThat(paciente.getEstado()).isEqualTo("EN_CONSULTA"))
                 .verifyComplete();
+    }
 
-        verify(repository).save(entity);
+    @Test
+    void devuelveVacioSiElEstadoYaCambio() {
+        UUID id = UUID.randomUUID();
+        Instant fecha = Instant.now();
+        when(repository.cambiarEstado(id, "REGISTRADO", "ALTA", fecha)).thenReturn(Mono.just(0));
+
+        StepVerifier.create(new PacientePersistenceAdapter(repository)
+                        .actualizarEstado(id, "REGISTRADO", "ALTA", fecha))
+                .verifyComplete();
+    }
+
+    @Test
+    void informaSiElPacienteFueEscaladoEnEstaLlamada() {
+        UUID id = UUID.randomUUID();
+        when(repository.escalarSiCorresponde(id)).thenReturn(Mono.just(1), Mono.just(0));
+        PacientePersistenceAdapter adapter = new PacientePersistenceAdapter(repository);
+
+        StepVerifier.create(adapter.marcarComoEscalado(id)).expectNext(true).verifyComplete();
+        StepVerifier.create(adapter.marcarComoEscalado(id)).expectNext(false).verifyComplete();
     }
 
     private PacienteEntity entity(UUID id) {

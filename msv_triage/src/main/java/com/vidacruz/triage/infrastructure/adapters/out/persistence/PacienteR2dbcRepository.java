@@ -30,9 +30,20 @@ public interface PacienteR2dbcRepository extends ReactiveCrudRepository<Paciente
     Flux<PacienteEntity> findRegistradosSinEscalarAntesDe(Instant limite);
 
     /**
-     * Actualización atómica del flag escalado para un paciente concreto.
+     * Escala al paciente solo si sigue REGISTRADO y sin escalar (RN-03).
+     * Devuelve las filas afectadas: 1 si lo escaló, 0 si no correspondía.
      */
     @Modifying
-    @Query("UPDATE pacientes SET escalado = true WHERE id = :id")
-    Mono<Integer> updateEscaladoById(UUID id);
+    @Query("UPDATE pacientes SET escalado = true " +
+           "WHERE id = :id AND estado = 'REGISTRADO' AND escalado = false")
+    Mono<Integer> escalarSiCorresponde(UUID id);
+
+    /**
+     * Cambia el estado solo si el actual es el esperado. No toca las demás columnas,
+     * para no pisar un escalamiento simultáneo.
+     */
+    @Modifying
+    @Query("UPDATE pacientes SET estado = :nuevoEstado, fecha_ultimo_estado = :fecha " +
+           "WHERE id = :id AND estado = :estadoEsperado")
+    Mono<Integer> cambiarEstado(UUID id, String estadoEsperado, String nuevoEstado, Instant fecha);
 }
