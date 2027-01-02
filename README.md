@@ -177,16 +177,33 @@ Kubernetes (AKS)
 
 ## Tests
 
-Con Java 17 y Maven 3.9, en cada servicio:
+Con Java 17 y Maven 3.9, dentro de `msv_triage` o de `msv_asistente_clinico`:
+
+| Comando | Qué ejecuta | Necesita Docker |
+|---|---|---|
+| `mvn test` | Unitarios | No |
+| `mvn verify` | Unitarios y de integración | Sí |
+
+**Unitarios:** casos E1-E6, transiciones válidas e inválidas, idempotencia del escalamiento, citas del RAG, el
+caso sin protocolo, respuestas del LLM incorrectas a propósito, circuit breaker y autenticación.
+
+**De integración**, con Testcontainers y PostgreSQL, Kafka y Redis reales:
+
+- Triage: registro con auditoría y evento, flujo de estados, escalamiento único con rondas simultáneas,
+  atomicidad de la transacción y cálculo del reporte en SQL.
+- Asistente: reconstrucción del estado desde Kafka con mensajes duplicados e inválidos, consulta con cita, caso
+  sin protocolo y modo degradado.
+
+Ninguno usa la red ni la key de Gemini: el LLM y los embeddings se simulan.
+
+Sin Java ni Maven instalados, se pueden ejecutar con Docker Desktop desde la raíz (cambiar la carpeta para el otro
+servicio):
 
 ```bash
-cd msv_triage && mvn test
-cd msv_asistente_clinico && mvn test
+docker run --rm -v "${PWD}:/app" -v vidacruz-m2:/root/.m2 -v //var/run/docker.sock:/var/run/docker.sock \
+  -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /app/msv_triage \
+  maven:3.9.9-eclipse-temurin-17 mvn -B verify
 ```
-
-No necesitan Docker, red ni la key de Gemini: el LLM y los embeddings se simulan. Cubren los casos E1-E6,
-transiciones válidas e inválidas, idempotencia del escalamiento, citas del RAG, el caso sin protocolo,
-respuestas del LLM incorrectas a propósito, el circuit breaker y la autenticación.
 
 ## Limitaciones conocidas
 

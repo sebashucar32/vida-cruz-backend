@@ -37,8 +37,9 @@ class RagConsultaTest {
     @BeforeEach
     void setUp() {
         ObjectMapper objectMapper = new ObjectMapper();
+        // Margen amplio: la primera llamada carga las librerías de IA y en un equipo lento tarda varios segundos
         EjecutorProveedorIa ejecutor = new EjecutorProveedorIa(
-                CircuitBreaker.ofDefaults("test"), new SimpleMeterRegistry(), Duration.ofSeconds(5));
+                CircuitBreaker.ofDefaults("test"), new SimpleMeterRegistry(), Duration.ofSeconds(60));
         useCase = new ConsultarProtocolosUseCase(
                 new ProtocoloVectorStoreAdapter(objectMapper, new EmbeddingModelDePrueba(), ejecutor, 2, 0.2),
                 new GeminiRespuestaAdapter(chatModel, ejecutor, objectMapper));
