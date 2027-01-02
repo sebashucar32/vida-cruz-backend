@@ -1,0 +1,17 @@
+# Única puerta pública. Caddy obtiene y renueva solo el certificado de Let's Encrypt.
+# /actuator no se expone: los probes y las métricas quedan dentro del clúster.
+{$DOMINIO} {
+	handle /triage/* {
+		reverse_proxy msv-triage:8081
+	}
+	handle /asistente/* {
+		reverse_proxy msv-asistente-clinico:8082
+	}
+	handle / {
+		header Content-Type application/json
+		respond `{"servicio":"VidaCruz","estado":"disponible","autenticacion":"cabecera X-API-Key"}` 200
+	}
+	handle {
+		respond 404
+	}
+}

@@ -1,0 +1,30 @@
+# Despliegue en AKS: añade la entrada HTTPS pública y toma las imágenes de Azure Container Registry.
+# Antes de aplicar, reemplazar los 3 valores marcados con CAMBIAR (ver docs/DESPLIEGUE-AZURE.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vidacruz
+resources:
+  - ../base
+  - entrada-https.yaml
+images:
+  - name: vidacruz/msv-triage
+    newName: vidacruz31146.azurecr.io/msv-triage
+    newTag: 1.0.0
+  - name: vidacruz/msv-asistente-clinico
+    newName: vidacruz31146.azurecr.io/msv-asistente-clinico
+    newTag: 1.0.0
+configMapGenerator:
+  - name: caddy
+    files:
+      - Caddyfile
+  - name: entrada
+    literals:
+      - DOMINIO=vidacruz-31146.centralus.cloudapp.azure.com
+patches:
+  # Nombre DNS gratuito de Azure para la IP pública: <etiqueta>.<region>.cloudapp.azure.com
+  - target: { kind: Service, name: entrada-https }
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          service.beta.kubernetes.io/azure-dns-label-name: vidacruz-31146

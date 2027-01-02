@@ -1,0 +1,15 @@
+# Toda la plataforma, sin nada específico de Azure. Sirve también para probar en un clúster local.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: vidacruz
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - redis.yaml
+  - kafka.yaml
+  - msv-triage.yaml
+  - msv-asistente-clinico.yaml
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - crear-bases.sql

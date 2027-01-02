@@ -9,6 +9,9 @@ con IA, citando siempre la fuente.
 | [`msv-triage`](msv_triage/README.md) | 8081 | Registro, clasificación, estados, SLA, auditoría, alertas y reporte |
 | [`msv-asistente-clinico`](msv_asistente_clinico/README.md) | 8082 | Consulta de protocolos con RAG y estado de la urgencia en tiempo real |
 
+**Desplegado en Azure:** <https://vidacruz-31146.centralus.cloudapp.azure.com>. Usa las mismas rutas que en
+local, en una sola dirección, y exige la cabecera `X-API-Key`; la key se entrega al evaluador por separado.
+
 ## Ejecutar en local
 
 Requisitos: Docker con Docker Compose 2.20 o superior. No hace falta Java ni Maven.
@@ -145,6 +148,7 @@ mensaje lleva la cabecera `X-Correlation-Id`. Las alertas van a `triaje.alertas`
 | Vector store en memoria | 7 secciones que no cambian en ejecución no justifican más infraestructura | [ADR-002](docs/adr/ADR-002-vector-store-en-memoria.md) |
 | API key en vez de JWT | Los clientes son sistemas; no hay usuarios ni roles definidos | [ADR-003](docs/adr/ADR-003-autenticacion-por-api-key.md) |
 | Alertas por Kafka (RF-06) | Permite conectar luego correo, mensajería o un sistema hospitalario sin tocar triage | [README de triage](msv_triage/README.md#alertas-de-escalamiento-médico) |
+| AKS con una sola entrada HTTPS | Manifests estándar y coste dentro del crédito gratuito | [ADR-004](docs/adr/ADR-004-despliegue-en-aks.md) |
 | Escalamiento con `UPDATE` condicional | Garantiza la RN-03 aunque haya varias réplicas | [README de triage](msv_triage/README.md#rn-03-idempotencia-del-escalamiento) |
 
 ### Supuestos
@@ -154,10 +158,22 @@ mensaje lleva la cabecera `X-Correlation-Id`. Las alertas van a `triaje.alertas`
   el promedio y el p95 son 0.
 - El escalamiento se evalúa cada 60 segundos, así que puede ocurrir hasta un minuto después del SLA.
 
+## Despliegue en Azure
+
+Los manifests están en [`k8s/`](k8s): `base` contiene la plataforma y `azure` añade la entrada HTTPS y las
+imágenes del registro. Pasos completos en la [guía de despliegue](docs/DESPLIEGUE-AZURE.md).
+
+```bash
+curl -H "X-API-Key: $API_KEY" https://vidacruz-31146.centralus.cloudapp.azure.com/asistente/estado-urgencias
+```
+
+Por seguridad, `/actuator` no es accesible desde internet: los probes y las métricas quedan dentro del clúster.
+
 ## Tecnologías
 
 Java 17 · Spring Boot 3.5 · Spring WebFlux · Project Reactor · Reactor Kafka · R2DBC y Flyway ·
-PostgreSQL 16 · Redis 7 · Spring AI 1.1 · Resilience4j · Micrometer · Docker
+PostgreSQL 16 · Redis 7 · Spring AI 1.1 · Resilience4j · Micrometer · Docker ·
+Kubernetes (AKS)
 
 ## Tests
 
@@ -186,7 +202,8 @@ respuestas del LLM incorrectas a propósito, el circuit breaker y la autenticaci
 ├── docker-compose.yml          Toda la plataforma
 ├── .env.example                Variables necesarias
 ├── DOCKER-GUIDE.md             Guía de ejecución y problemas frecuentes
-├── docs/adr/                   Decisiones de arquitectura
+├── docs/                       Guía de despliegue en Azure y decisiones (adr/)
+├── k8s/                        Manifests de Kubernetes
 ├── msv_triage/                 Servicio de triaje
 └── msv_asistente_clinico/      Servicio de asistente clínico
 ```

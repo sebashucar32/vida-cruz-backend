@@ -26,6 +26,6 @@ Una API key en la cabecera `X-API-Key`, comprobada por un `WebFilter` en cada se
 
 - No identifica a la persona: la auditoría registra qué cambió, no quién. Si se exige, hay que migrar a JWT.
 - Rotar la key requiere reiniciar los servicios.
-- La key viaja en cada petición: en producción es obligatorio HTTPS.
+- La key viaja en cada petición: fuera de local es obligatorio HTTPS (ver ADR-004).
 - Kafka y Redis siguen sin autenticación; en local son accesibles desde el equipo y en Azure deben quedar
   en red privada o con credenciales.
